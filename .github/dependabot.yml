@@ -5,6 +5,12 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    # Major versions (TypeScript, ESLint, Homebridge, axios) need migration
+    # work, so upgrade them deliberately. CI's npm audit still fails on any
+    # high or critical advisory, whatever version fixes it.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
       # One PR per week for routine dev-tool bumps instead of one per package.
       dev-dependencies:
