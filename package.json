@@ -27,7 +27,7 @@
     "homebridge": "^1.8.0 || ^2.0.0"
   },
   "scripts": {
-    "lint": "eslint src/**/*.ts",
+    "lint": "eslint src",
     "build": "rm -rf ./dist && tsc",
     "prepublishOnly": "npm run lint && npm run build"
   },
@@ -42,11 +42,12 @@
     "axios": "^1.22.0"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@types/node": "^20.11.0",
-    "@typescript-eslint/eslint-plugin": "^8.59.4",
-    "@typescript-eslint/parser": "^8.59.4",
-    "eslint": "^8.57.0",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
     "homebridge": "^1.8.0",
-    "typescript": "^5.4.0"
+    "typescript": "^5.4.0",
+    "typescript-eslint": "^8.74.0"
   }
 }
