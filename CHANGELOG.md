@@ -4,6 +4,16 @@ All notable changes to `homebridge-airmega-iocare` are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.2] — 2026-12-04
+
+A maintenance release with a security fix. No configuration changes are needed.
+
+### Security
+- Updated axios to 1.22.0, which requires a fixed version of follow-redirects, the package that handles web redirects. Older versions could send sensitive headers, such as cookies, along with a redirect to a different site. New installs of 1.1.1 already received the fix, and this release brings it to existing installs.
+
+### Changed
+- Declared support for Node.js 26, which recent Homebridge installs bundle. Homebridge no longer shows a Node.js version warning for this plugin at startup.
+
 ## [1.1.1] — 2026-10-04
 
 Fixes for two changes Coway made to its service, support for two more model variants, and a few reliability improvements. No configuration changes are needed.
