@@ -19,7 +19,7 @@ const SENSITIVE_KEYS = new Set([
     'accessToken', 'refreshToken', 'access_token', 'refresh_token',
     'password', 'new_password', 'current_password', 'new_password_confirm',
     'authorization', 'cookie',
-    'authCode', 'auth_code', 'code', 'session_code',
+    'authCode', 'auth_code', 'code', 'session_code', 'device_code', 'id_token',
     'redirect_uri', // carries the auth code as a query parameter
     // Personally identifying
     'email', 'username', 'mobileNo', 'phoneNumber', 'phone', 'mobile',

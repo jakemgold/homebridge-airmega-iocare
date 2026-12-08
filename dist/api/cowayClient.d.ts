@@ -1,9 +1,8 @@
 import { Logger } from 'homebridge';
+import { AuthProvider } from './auth';
 import { CowayDevice, DeviceState } from './types';
 export interface CowayClientOptions {
-    username: string;
-    password: string;
-    skipPasswordChange: boolean;
+    auth: AuthProvider;
     log: Logger;
 }
 export declare class CowayClient {
@@ -18,9 +17,9 @@ export declare class CowayClient {
     /** True while polling should stay away from Coway after a rate limit. */
     isRateLimited(): boolean;
     /**
-     * Run the full IoCare+ login flow, then prime the country code and places
-     * cache so `listDevices()` can iterate without further auth-related round
-     * trips.
+     * Sign in through the configured AuthProvider, then prime the country code
+     * and places cache so `listDevices()` can iterate without further
+     * auth-related round trips.
      */
     login(): Promise<void>;
     listDevices(): Promise<CowayDevice[]>;

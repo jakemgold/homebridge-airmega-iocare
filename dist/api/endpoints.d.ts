@@ -20,6 +20,13 @@ export declare const Parameter: {
     readonly TIMEZONE: "America/Kentucky/Louisville";
 };
 export declare const R2_XSRF_COOKIE = "cwxsrf";
+export declare const DeviceFlow: {
+    readonly DISCOVERY_URL: "https://id.coway.com/r2/authorization/.well-known/openid-configuration";
+    readonly SCOPE: "openid offline_access device";
+    readonly GRANT_TYPE: "urn:ietf:params:oauth:grant-type:device_code";
+    readonly DEVICE_NAME: "Homebridge Airmega";
+};
+export declare const DEVICE_FLOW_CLIENT_ID: string;
 export declare const Header: {
     readonly REGION: "NUS";
     readonly ACCEPT: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";

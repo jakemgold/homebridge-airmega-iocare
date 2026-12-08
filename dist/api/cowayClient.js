@@ -38,17 +38,12 @@ class CowayClient {
         return Date.now() < this.rateLimitedUntil;
     }
     /**
-     * Run the full IoCare+ login flow, then prime the country code and places
-     * cache so `listDevices()` can iterate without further auth-related round
-     * trips.
+     * Sign in through the configured AuthProvider, then prime the country code
+     * and places cache so `listDevices()` can iterate without further
+     * auth-related round trips.
      */
     async login() {
-        this.tokens = await (0, auth_1.performLogin)({
-            username: this.opts.username,
-            password: this.opts.password,
-            skipPasswordChange: this.opts.skipPasswordChange,
-            log: this.opts.log,
-        });
+        this.tokens = await this.opts.auth.login();
         this.opts.log.info('Logged in to Coway IoCare+.');
         this.countryCode = await this.fetchCountryCode();
         this.places = await this.fetchPlaces();
@@ -476,17 +471,12 @@ class CowayClient {
         }
         this.opts.log.debug('Coway: refreshing access token');
         try {
-            this.tokens = await (0, auth_1.refreshAccessToken)(this.tokens.refreshToken, this.opts.log);
+            this.tokens = await this.opts.auth.refresh(this.tokens.refreshToken);
         }
         catch (err) {
-            if (err instanceof auth_1.AuthError) {
+            if (err instanceof auth_1.AuthError && this.opts.auth.canReLogin) {
                 this.opts.log.warn('Coway refresh token rejected; performing full re-login.');
-                this.tokens = await (0, auth_1.performLogin)({
-                    username: this.opts.username,
-                    password: this.opts.password,
-                    skipPasswordChange: this.opts.skipPasswordChange,
-                    log: this.opts.log,
-                });
+                this.tokens = await this.opts.auth.login();
                 return;
             }
             throw err;

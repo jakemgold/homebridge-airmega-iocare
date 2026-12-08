@@ -3,9 +3,16 @@ import {
   PlatformConfig, Service, Characteristic,
 } from 'homebridge';
 
+import path from 'path';
+
 import { PLATFORM_NAME, PLUGIN_NAME, DEFAULT_POLL_SECONDS } from './settings';
-import { RATE_LIMIT_BACKOFF_MS, RateLimitedError } from './api/auth';
+import { AuthProvider, PasswordAuth, RATE_LIMIT_BACKOFF_MS, RateLimitedError } from './api/auth';
 import { CowayClient } from './api/cowayClient';
+import {
+  DeviceFlowAuth, PollResult, ReauthorizationRequiredError, deviceFlowAvailable,
+  getEndpoints, pollForTokens, requestDeviceAuthorization,
+} from './api/deviceFlow';
+import { SessionStore } from './api/sessionStore';
 import { AirPurifierAccessory } from './accessories/airPurifier';
 
 // Discovery retry backoff: start at the polling interval (never retry tighter
@@ -14,8 +21,9 @@ import { AirPurifierAccessory } from './accessories/airPurifier';
 const DISCOVERY_RETRY_MAX_MS = 15 * 60 * 1000;
 
 export interface AirmegaConfig extends PlatformConfig {
-  username: string;
-  password: string;
+  // Optional once a Coway account is linked through the device flow.
+  username?: string;
+  password?: string;
   skipPasswordChange?: boolean;
   pollingInterval?: number;
   exposeLight?: boolean;
@@ -41,6 +49,9 @@ export class AirmegaPlatform implements DynamicPlatformPlugin {
   // device under two places.
   private readonly wired = new Set<string>();
   private discoveryRetryMs = 0; // set in the constructor from pollingInterval
+  private readonly sessionStore: SessionStore;
+  // No linked account and no password: show a device-flow code in the log at start-up.
+  private needsLink = false;
 
   constructor(
     public readonly log: Logger,
@@ -60,25 +71,96 @@ export class AirmegaPlatform implements DynamicPlatformPlugin {
     this.pollingInterval = pollSeconds * 1000;
     this.discoveryRetryMs = this.pollingInterval;
 
-    if (!config?.username || !config?.password) {
+    this.sessionStore = new SessionStore(path.join(api.user.storagePath(), PLUGIN_NAME));
+
+    // A linked Coway account wins over a saved password. The password login
+    // stays as a fallback until Coway retires it.
+    let auth: AuthProvider;
+    if (deviceFlowAvailable() && this.sessionStore.hasSession()) {
+      auth = new DeviceFlowAuth(this.sessionStore, this.log);
+    } else if (config?.username && config?.password) {
+      auth = new PasswordAuth({
+        username: config.username,
+        password: config.password,
+        skipPasswordChange: config.skipPasswordChange ?? true,
+        log: this.log,
+      });
+      if (deviceFlowAvailable()) {
+        this.log.info(
+          'Tip: link your Coway account in this plugin\'s settings to use Coway\'s supported sign-in. ' +
+          'The plugin then no longer needs your password.',
+        );
+      }
+    } else if (deviceFlowAvailable()) {
+      auth = new DeviceFlowAuth(this.sessionStore, this.log);
+      this.needsLink = true;
+    } else {
       this.log.error('Username and password are required.');
       this.configured = false;
       return;
     }
     this.configured = true;
 
-    this.client = new CowayClient({
-      username: config.username,
-      password: config.password,
-      skipPasswordChange: config.skipPasswordChange ?? true,
-      log: this.log,
-    });
-    // The CowayClient now owns the password. Drop our reference so a future
+    this.client = new CowayClient({ auth, log: this.log });
+    // The auth provider now owns the password. Drop our reference so a future
     // log of `platform.config` (debug helper, error inspector, etc.) doesn't
     // leak it.
-    config.password = '';
+    if (config?.password) config.password = '';
 
-    this.api.on('didFinishLaunching', () => this.runDiscovery());
+    this.api.on('didFinishLaunching', () => {
+      if (this.needsLink) {
+        void this.linkFromLog();
+      } else {
+        this.runDiscovery();
+      }
+    });
+  }
+
+  /**
+   * First-time sign-in without the settings page: log Coway's code, wait for
+   * the user to approve it, then run discovery. One code per start-up; if it
+   * expires, a restart or the settings page starts over.
+   */
+  private async linkFromLog(): Promise<void> {
+    try {
+      const endpoints = await getEndpoints(this.log);
+      const code = await requestDeviceAuthorization(endpoints, this.sessionStore.deviceId(), this.log);
+      this.log.warn(
+        `Link your Coway account: open ${code.verificationUriComplete ?? code.verificationUri} ` +
+        `on your phone, check that Coway shows the code ${code.userCode}, and approve it. ` +
+        `You can also link from this plugin's settings page. The code expires in ` +
+        `${Math.round(code.expiresIn / 60)} minutes.`,
+      );
+      const deadline = Date.now() + code.expiresIn * 1000;
+      let interval = code.interval;
+      while (Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, interval * 1000));
+        let result: PollResult;
+        try {
+          result = await pollForTokens(endpoints, code.deviceCode, interval);
+        } catch (err) {
+          if (err instanceof RateLimitedError) throw err;
+          // A dropped connection or a Coway hiccup: the next poll is the retry.
+          this.log.debug(`Coway sign-in check failed: ${err instanceof Error ? err.message : String(err)}`);
+          continue;
+        }
+        if (result.status === 'approved') {
+          this.sessionStore.saveTokens(result.tokens, true);
+          this.log.info('Coway account linked.');
+          this.runDiscovery();
+          return;
+        }
+        if (result.status === 'denied') {
+          this.log.error('Coway sign-in was declined. Restart Homebridge to try again, or link from the plugin settings.');
+          return;
+        }
+        if (result.status === 'expired') break;
+        interval = result.interval;
+      }
+      this.log.error('The Coway sign-in code expired. Restart Homebridge for a new code, or link from the plugin settings.');
+    } catch (err) {
+      this.log.error(`Coway sign-in could not start: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 
   /**
@@ -94,6 +176,11 @@ export class AirmegaPlatform implements DynamicPlatformPlugin {
       // and .request which include Authorization headers and the login
       // form body (with the password) in their string form.
       const msg = err instanceof Error ? err.message : String(err);
+      if (err instanceof ReauthorizationRequiredError) {
+        // Retrying can't help until the user links the account again.
+        this.log.error(msg);
+        return;
+      }
       const rateLimited = err instanceof RateLimitedError;
       const delay = rateLimited ? RATE_LIMIT_BACKOFF_MS : this.discoveryRetryMs;
       if (!rateLimited) {

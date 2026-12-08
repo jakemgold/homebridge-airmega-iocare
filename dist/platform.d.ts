@@ -1,8 +1,8 @@
 import { API, DynamicPlatformPlugin, Logger, PlatformAccessory, PlatformConfig, Service, Characteristic } from 'homebridge';
 import { CowayClient } from './api/cowayClient';
 export interface AirmegaConfig extends PlatformConfig {
-    username: string;
-    password: string;
+    username?: string;
+    password?: string;
     skipPasswordChange?: boolean;
     pollingInterval?: number;
     exposeLight?: boolean;
@@ -19,7 +19,15 @@ export declare class AirmegaPlatform implements DynamicPlatformPlugin {
     private readonly configured;
     private readonly wired;
     private discoveryRetryMs;
+    private readonly sessionStore;
+    private needsLink;
     constructor(log: Logger, config: AirmegaConfig, api: API);
+    /**
+     * First-time sign-in without the settings page: log Coway's code, wait for
+     * the user to approve it, then run discovery. One code per start-up; if it
+     * expires, a restart or the settings page starts over.
+     */
+    private linkFromLog;
     /**
      * Run discovery, and on failure schedule a retry with backoff. Without the
      * retry, one transient failure at boot (the Pi comes up before the network,

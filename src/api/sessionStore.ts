@@ -1,0 +1,82 @@
+import { randomUUID } from 'crypto';
+import fs from 'fs';
+import path from 'path';
+
+import { AuthTokens } from './auth';
+
+const SESSION_FILE = 'coway-session.json';
+
+/**
+ * The device-flow session as stored on disk. Tokens are optional because the
+ * file outlives an unlink: deviceId must stay stable for the life of the
+ * installation, so Coway updates one server-side session instead of piling up
+ * a new one per sign-in.
+ */
+export interface StoredSession {
+  version: 1;
+  deviceId: string;
+  accessToken?: string;
+  refreshToken?: string;
+  accessExpiresAt?: number; // epoch ms
+  linkedAt?: string; // ISO time of the user's approval
+}
+
+/**
+ * Persists the device-flow session in its own directory under Homebridge's
+ * storage path. Both the plugin and its settings-page server read and write
+ * it, and Coway may rotate the refresh token on every refresh, so every save
+ * replaces the whole file atomically (write a temp file, then rename) with
+ * owner-only permissions.
+ */
+export class SessionStore {
+  private readonly file: string;
+
+  constructor(private readonly dir: string) {
+    this.file = path.join(dir, SESSION_FILE);
+  }
+
+  load(): StoredSession {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+      if (parsed && parsed.version === 1 && typeof parsed.deviceId === 'string') {
+        return parsed as StoredSession;
+      }
+    } catch {
+      // Missing or unreadable: start a fresh session record below.
+    }
+    const fresh: StoredSession = { version: 1, deviceId: randomUUID() };
+    this.write(fresh);
+    return fresh;
+  }
+
+  hasSession(): boolean {
+    return !!this.load().refreshToken;
+  }
+
+  deviceId(): string {
+    return this.load().deviceId;
+  }
+
+  saveTokens(tokens: AuthTokens, linked = false): void {
+    const current = this.load();
+    this.write({
+      ...current,
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
+      accessExpiresAt: tokens.expiresAt,
+      linkedAt: linked ? new Date().toISOString() : current.linkedAt,
+    });
+  }
+
+  clearTokens(): void {
+    const { deviceId } = this.load();
+    this.write({ version: 1, deviceId });
+  }
+
+  private write(session: StoredSession): void {
+    fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+    const tmp = `${this.file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(session, null, 2), { mode: 0o600 });
+    fs.renameSync(tmp, this.file);
+  }
+}

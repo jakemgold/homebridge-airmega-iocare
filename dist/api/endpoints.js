@@ -9,7 +9,7 @@
 // (iocareapi.iot.coway.com vs cowayaio's iocare.iotsvc.coway.com) and was
 // not used as the URL source.
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.ErrorMessage = exports.CATEGORY_NAME = exports.SensorKey = exports.LightMode = exports.ModeValue = exports.PowerValue = exports.Attribute = exports.Header = exports.R2_XSRF_COOKIE = exports.Parameter = exports.Endpoint = void 0;
+exports.ErrorMessage = exports.CATEGORY_NAME = exports.SensorKey = exports.LightMode = exports.ModeValue = exports.PowerValue = exports.Attribute = exports.Header = exports.DEVICE_FLOW_CLIENT_ID = exports.DeviceFlow = exports.R2_XSRF_COOKIE = exports.Parameter = exports.Endpoint = void 0;
 const settings_1 = require("../settings");
 exports.Endpoint = {
     // Token + JSON-API host
@@ -39,6 +39,21 @@ exports.Parameter = {
 // CSRF cookie set when an r2 login session starts; its value goes back as the
 // x-xsrf-token header on the credentials POST.
 exports.R2_XSRF_COOKIE = 'cwxsrf';
+// Coway ID device authorization (OAuth 2.0 Device Authorization Grant, RFC
+// 8628): the user approves the plugin on Coway's own page, so the plugin never
+// holds their password. Endpoint URLs come from the discovery document.
+exports.DeviceFlow = {
+    DISCOVERY_URL: 'https://id.coway.com/r2/authorization/.well-known/openid-configuration',
+    // Coway requires exactly this scope; offline_access is what grants a refresh token.
+    SCOPE: 'openid offline_access device',
+    GRANT_TYPE: 'urn:ietf:params:oauth:grant-type:device_code',
+    // Shown on Coway's approval screen; at most 64 characters.
+    DEVICE_NAME: 'Homebridge Airmega',
+};
+// The public client_id Coway issues for this plugin (no client secret exists
+// for this flow). Empty until issued: the device flow stays switched off and
+// the plugin keeps using the password login.
+exports.DEVICE_FLOW_CLIENT_ID = '';
 exports.Header = {
     // Region header sent on JSON-API and scrape calls. Fixed to NUS (North
     // America) for now, matching cowayaio; the client fetches the account's

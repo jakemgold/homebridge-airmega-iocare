@@ -3,9 +3,10 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.RATE_LIMIT_BACKOFF_MS = exports.RateLimitedError = exports.PasswordExpiredError = exports.AuthError = void 0;
+exports.PasswordAuth = exports.RATE_LIMIT_BACKOFF_MS = exports.RateLimitedError = exports.PasswordExpiredError = exports.AuthError = exports.COWAY_AUTH_HOST = void 0;
 exports.performLogin = performLogin;
 exports.refreshAccessToken = refreshAccessToken;
+exports.assertCowayHost = assertCowayHost;
 const axios_1 = __importDefault(require("axios"));
 const url_1 = require("url");
 const endpoints_1 = require("./endpoints");
@@ -18,7 +19,7 @@ const ACCESS_TOKEN_TTL_MS = 60 * 60 * 1000;
 // either the user's password (form action URL) or read an auth code (final
 // redirect URL) against them. Both URLs must live on a Coway host — anything
 // else is either a Coway HTML change we should fail on or a hostile response.
-const COWAY_AUTH_HOST = 'id.coway.com';
+exports.COWAY_AUTH_HOST = 'id.coway.com';
 const COWAY_BRIDGE_HOST = 'iocare-redirect.iotsvc.coway.com';
 class AuthError extends Error {
 }
@@ -32,6 +33,20 @@ exports.RateLimitedError = RateLimitedError;
 // How long to stay away after a RateLimitedError: the full hour Coway's own
 // error message asks for. Retrying sooner deepens the block.
 exports.RATE_LIMIT_BACKOFF_MS = 60 * 60 * 1000;
+class PasswordAuth {
+    params;
+    canReLogin = true;
+    constructor(params) {
+        this.params = params;
+    }
+    login() {
+        return performLogin(this.params);
+    }
+    refresh(refreshToken) {
+        return refreshAccessToken(refreshToken, this.params.log);
+    }
+}
+exports.PasswordAuth = PasswordAuth;
 /**
  * Run the IoCare+ OAuth-style login flow:
  *  1. GET the keycloak login page; capture cookies and the form action URL
@@ -132,7 +147,7 @@ async function fetchLoginPage(log) {
 async function submitCredentials(actionUrl, cookies, params) {
     // Defense in depth: the action URL came out of HTML, so validate it points
     // at Coway's auth host before we send the password to it.
-    assertCowayHost(actionUrl, COWAY_AUTH_HOST, 'login form action');
+    assertCowayHost(actionUrl, exports.COWAY_AUTH_HOST, 'login form action');
     const formBody = new url_1.URLSearchParams({
         clientName: endpoints_1.Parameter.CLIENT_NAME,
         termAgreementStatus: '',
@@ -188,7 +203,7 @@ async function submitPasswordSkip(passwordChangeHtml, cookies, params) {
         throw new AuthError('Coway password-change page did not contain a kc-password-change-form action URL.');
     }
     // Same host check as the login form action URL.
-    assertCowayHost(skipActionUrl, COWAY_AUTH_HOST, 'password-skip form action');
+    assertCowayHost(skipActionUrl, exports.COWAY_AUTH_HOST, 'password-skip form action');
     const formBody = new url_1.URLSearchParams({
         cmd: 'change_next_time',
         checkPasswordNeededYn: 'Y',
@@ -283,7 +298,7 @@ async function startR2Session(log) {
     }).toString();
     let url = start.toString();
     for (let hop = 0; hop <= R2_MAX_REDIRECTS; hop++) {
-        assertCowayHost(url, COWAY_AUTH_HOST, 'r2 session redirect');
+        assertCowayHost(url, exports.COWAY_AUTH_HOST, 'r2 session redirect');
         const target = url;
         const cookieHeader = cookies.headerFor(target);
         const resp = await (0, http_1.withRetry)(() => axios_1.default.get(target, {

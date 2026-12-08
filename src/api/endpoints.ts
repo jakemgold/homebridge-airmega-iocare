@@ -43,6 +43,23 @@ export const Parameter = {
 // x-xsrf-token header on the credentials POST.
 export const R2_XSRF_COOKIE = 'cwxsrf';
 
+// Coway ID device authorization (OAuth 2.0 Device Authorization Grant, RFC
+// 8628): the user approves the plugin on Coway's own page, so the plugin never
+// holds their password. Endpoint URLs come from the discovery document.
+export const DeviceFlow = {
+  DISCOVERY_URL: 'https://id.coway.com/r2/authorization/.well-known/openid-configuration',
+  // Coway requires exactly this scope; offline_access is what grants a refresh token.
+  SCOPE: 'openid offline_access device',
+  GRANT_TYPE: 'urn:ietf:params:oauth:grant-type:device_code',
+  // Shown on Coway's approval screen; at most 64 characters.
+  DEVICE_NAME: 'Homebridge Airmega',
+} as const;
+
+// The public client_id Coway issues for this plugin (no client secret exists
+// for this flow). Empty until issued: the device flow stays switched off and
+// the plugin keeps using the password login.
+export const DEVICE_FLOW_CLIENT_ID: string = '';
+
 export const Header = {
   // Region header sent on JSON-API and scrape calls. Fixed to NUS (North
   // America) for now, matching cowayaio; the client fetches the account's

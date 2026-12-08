@@ -2,7 +2,7 @@ import axios, { AxiosRequestConfig, AxiosResponse } from 'axios';
 import { Logger } from 'homebridge';
 
 import {
-  AuthTokens, AuthError, RATE_LIMIT_BACKOFF_MS, RateLimitedError, performLogin, refreshAccessToken,
+  AuthProvider, AuthTokens, AuthError, RATE_LIMIT_BACKOFF_MS, RateLimitedError,
 } from './auth';
 import {
   Attribute, CATEGORY_NAME, Endpoint, ErrorMessage, Header,
@@ -13,9 +13,7 @@ import { CowayDevice, DeviceState } from './types';
 import { redactBody } from './redact';
 
 export interface CowayClientOptions {
-  username: string;
-  password: string;
-  skipPasswordChange: boolean;
+  auth: AuthProvider;
   log: Logger;
 }
 
@@ -70,17 +68,12 @@ export class CowayClient {
   }
 
   /**
-   * Run the full IoCare+ login flow, then prime the country code and places
-   * cache so `listDevices()` can iterate without further auth-related round
-   * trips.
+   * Sign in through the configured AuthProvider, then prime the country code
+   * and places cache so `listDevices()` can iterate without further
+   * auth-related round trips.
    */
   async login(): Promise<void> {
-    this.tokens = await performLogin({
-      username: this.opts.username,
-      password: this.opts.password,
-      skipPasswordChange: this.opts.skipPasswordChange,
-      log: this.opts.log,
-    });
+    this.tokens = await this.opts.auth.login();
     this.opts.log.info('Logged in to Coway IoCare+.');
 
     this.countryCode = await this.fetchCountryCode();
@@ -577,16 +570,11 @@ export class CowayClient {
     }
     this.opts.log.debug('Coway: refreshing access token');
     try {
-      this.tokens = await refreshAccessToken(this.tokens.refreshToken, this.opts.log);
+      this.tokens = await this.opts.auth.refresh(this.tokens.refreshToken);
     } catch (err) {
-      if (err instanceof AuthError) {
+      if (err instanceof AuthError && this.opts.auth.canReLogin) {
         this.opts.log.warn('Coway refresh token rejected; performing full re-login.');
-        this.tokens = await performLogin({
-          username: this.opts.username,
-          password: this.opts.password,
-          skipPasswordChange: this.opts.skipPasswordChange,
-          log: this.opts.log,
-        });
+        this.tokens = await this.opts.auth.login();
         return;
       }
       throw err;
