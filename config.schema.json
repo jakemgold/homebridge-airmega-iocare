@@ -2,9 +2,10 @@
   "pluginAlias": "AirmegaPlatform",
   "pluginType": "platform",
   "singular": true,
+  "customUi": true,
   "schema": {
     "type": "object",
-    "required": ["name", "username", "password"],
+    "required": ["name"],
     "properties": {
       "name": {
         "title": "Name",
@@ -13,7 +14,7 @@
       },
       "username": {
         "title": "IoCare+ Username",
-        "description": "Your IoCare+ login — email address or phone number.",
+        "description": "Your IoCare+ login, an email address or phone number. Not needed once your Coway account is linked above.",
         "type": "string",
         "maxLength": 256
       },
@@ -21,7 +22,8 @@
         "title": "IoCare+ Password",
         "type": "string",
         "maxLength": 256,
-        "x-schema-form": { "type": "password" }
+        "x-schema-form": { "type": "password" },
+        "description": "Not needed once your Coway account is linked above."
       },
       "skipPasswordChange": {
         "title": "Skip 60-day password change prompt",

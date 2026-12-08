@@ -17,6 +17,7 @@
   "icon": "icon.png",
   "files": [
     "dist/",
+    "homebridge-ui/",
     "config.schema.json",
     "icon.png",
     "LICENSE",
@@ -27,7 +28,7 @@
     "homebridge": "^1.8.0 || ^2.0.0"
   },
   "scripts": {
-    "lint": "eslint src",
+    "lint": "eslint src homebridge-ui",
     "build": "rm -rf ./dist && tsc",
     "prepublishOnly": "npm run lint && npm run build"
   },
@@ -39,7 +40,9 @@
     "air-purifier"
   ],
   "dependencies": {
-    "axios": "^1.22.0"
+    "@homebridge/plugin-ui-utils": "^1.0.3",
+    "axios": "^1.22.0",
+    "qrcode-generator": "^2.0.4"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
