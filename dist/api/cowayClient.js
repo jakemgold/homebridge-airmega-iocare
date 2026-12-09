@@ -30,6 +30,12 @@ class CowayClient {
     // the account. Rate limits are account-wide, so one pause covers every
     // purifier sharing this client.
     rateLimitedUntil = 0;
+    // Purifiers whose /sensor reads Coway refused. Coway lets some sign-ins
+    // read /status but not /sensor, so stop asking until the next restart.
+    sensorsRefused = new Set();
+    // Purifiers whose last /sensor read failed, so a lasting outage warns once
+    // instead of on every poll.
+    sensorsFailing = new Set();
     constructor(opts) {
         this.opts = opts;
     }
@@ -82,38 +88,27 @@ class CowayClient {
         return result;
     }
     /**
-     * Fetch the full state of one purifier: an HTML scrape for the bulk of the
-     * state, plus the filter-life JSON call (cached, see SUPPLIES_TTL_MS).
-     * Mirrors cowayaio's `async_get_purifiers_data`.
+     * Fetch the full state of one purifier: control state and the air quality
+     * grade from /status, filter life from /supplies (cached, see
+     * SUPPLIES_TTL_MS), and, with `withSensors`, particulate readings from
+     * /sensor. Pass `withSensors` only for models whose readings are real
+     * concentrations: the 400S's are relative, per Coway's IoT team.
      */
-    async getDeviceState(device) {
+    async getDeviceState(device, opts) {
         if (!this.tokens) {
             throw new Error('CowayClient.getDeviceState() called before login()');
         }
-        const [purifierInfo, supplies] = await this.watchRateLimit(() => Promise.all([
-            this.fetchPurifierInfo(device),
-            this.getSupplies(device),
-        ]));
-        // If we couldn't extract anything from the HTML, fail the poll instead of
-        // assembling state from empty objects. The caller catches and HomeKit
-        // keeps the last known value, which is much safer than reporting healthy
-        // defaults (e.g. "Pre-Filter 100%") that would mislead the user.
-        if (!purifierInfo) {
-            throw new Error(`Coway: could not extract purifier state from HTML for ${device.name}`);
-        }
-        const status = readPath(purifierInfo, 'deviceStatusData.data.statusInfo.attributes');
-        // A page that parses but whose inner structure moved would otherwise
-        // fall through to an all-defaults state — power off, manual, speed 1 —
-        // that pushUpdates would present as authoritative. Fail the poll instead:
-        // same keep-last-known-state behavior as the unparseable case above,
-        // and loud in the logs instead of silently lying about the device.
-        if (!status || Object.keys(status).length === 0) {
-            throw new Error(`Coway: purifier page for ${device.name} is missing statusInfo attributes`);
-        }
-        const sensors = findSensorAttributes(purifierInfo);
-        const aqGrade = readPath(purifierInfo, 'deviceModule.data.content.deviceModuleDetailInfo.airStatusInfo');
-        const mcuVersion = findMcuVersion(purifierInfo);
-        return assembleDeviceState(status, sensors, aqGrade, supplies, mcuVersion, this.opts.log);
+        return this.watchRateLimit(async () => {
+            const [status, supplies] = await Promise.all([
+                this.fetchStatus(device),
+                this.getSupplies(device),
+            ]);
+            // Sequenced after /status on purpose: /status already ran the one-shot
+            // 401 refresh, so a 401 from /sensor means Coway refuses it for this
+            // sign-in, not that the token expired.
+            const sensors = opts.withSensors ? await this.fetchSensors(device) : {};
+            return assembleDeviceState(status, sensors, supplies, this.opts.log);
+        });
     }
     /**
      * Send a single Coway control attribute write to the device.
@@ -167,59 +162,61 @@ class CowayClient {
             throw err;
         }
     }
-    async fetchPurifierInfo(device) {
+    async fetchStatus(device) {
+        const context = `status for ${device.name}`;
+        const body = await this.authedJsonGet(`${endpoints_1.Endpoint.BASE_URI}${endpoints_1.Endpoint.DEVICES}/${device.deviceId}/status`, undefined, context);
+        const attributes = body?.data?.statusInfo?.attributes;
+        // A missing or empty block would otherwise fall through to an
+        // all-defaults state (power off, manual, speed 1) that pushUpdates would
+        // present as real. Fail the poll instead: the accessory keeps the last
+        // known state, and the logs say why.
+        if (!attributes || typeof attributes !== 'object' || Object.keys(attributes).length === 0) {
+            throw new Error(`Coway ${context} has no statusInfo attributes (body=${(0, redact_1.redactBody)(body)})`);
+        }
+        return attributes;
+    }
+    /**
+     * Particulate readings. Never fails the poll: on an error the accessory
+     * keeps its last known PM values, and the grade from /status still updates.
+     */
+    async fetchSensors(device) {
+        if (this.sensorsRefused.has(device.deviceId))
+            return {};
+        const context = `sensor readings for ${device.name}`;
         await this.ensureFreshToken();
-        const url = `${endpoints_1.Endpoint.PURIFIER_HTML_BASE}/${device.placeId}/product/${device.modelCode}`;
-        const context = `purifier HTML for ${device.name}`;
-        const doFetch = () => (0, http_1.withRetry)(() => axios_1.default.get(url, {
-            headers: {
-                'theme': endpoints_1.Header.THEME,
-                'callingpage': endpoints_1.Header.CALLING_PAGE,
-                'accept': endpoints_1.Header.ACCEPT,
-                'dvcnick': device.name,
-                'timezoneid': endpoints_1.Parameter.TIMEZONE,
-                'appversion': endpoints_1.Parameter.APP_VERSION,
-                // The HTML scrape endpoint uses a custom 'accesstoken' header, NOT
-                // the standard Authorization Bearer. Verified against cowayaio.
-                'accesstoken': this.tokens.accessToken,
-                'accept-language': endpoints_1.Header.COWAY_LANGUAGE,
-                'region': endpoints_1.Header.REGION,
-                'user-agent': endpoints_1.Header.USER_AGENT,
-                'srcpath': endpoints_1.Header.SOURCE_PATH,
-                'deviceserial': device.deviceId,
-            },
-            params: {
-                bottomSlide: 'false',
-                tab: '0',
-                temperatureUnit: 'F',
-                weightUnit: 'oz',
-                gravityUnit: 'lb',
-            },
+        const resp = await (0, http_1.withRetry)(() => axios_1.default.get(`${endpoints_1.Endpoint.BASE_URI}${endpoints_1.Endpoint.DEVICES}/${device.deviceId}/sensor`, {
+            headers: this.authHeaders(),
             ...(0, http_1.baseRequestConfig)(),
-            // The endpoint returns HTML; axios shouldn't try to parse JSON.
-            responseType: 'text',
-            transformResponse: [d => d],
         }), this.opts.log, context);
-        let resp = await doFetch();
-        if (resp.status === 401) {
-            // Coway can revoke tokens server-side ahead of our locally computed
-            // expiry (IoCare+ login elsewhere, session purge). Without this
-            // one-shot refresh-and-retry — the same recovery authedJsonGet has —
-            // every poll would fail for up to ~55 minutes until the proactive
-            // refresh window opens, while commands kept working and masked it.
-            await this.forceRefresh();
-            resp = await doFetch();
+        if (resp.status === 401 || resp.status === 403) {
+            this.sensorsRefused.add(device.deviceId);
+            this.opts.log.info(`Coway does not share particulate readings for ${device.name} with this sign-in; ` +
+                'showing its air quality grade only.');
+            return {};
         }
-        this.assertResponseOk(resp, context);
-        if (typeof resp.data !== 'string') {
-            throw new Error(`Coway purifier HTML fetch failed for ${device.name}: non-text response`);
+        if (resp.status === 429) {
+            // Rate limits are account-wide: surface the typed error like every other call.
+            this.assertResponseOk(resp, context);
         }
-        return extractPurifierInfoFromHtml(resp.data);
+        const attributes = resp.data?.data?.sensorInfo?.attributes;
+        if (resp.status < 200 || resp.status >= 300 || !attributes || typeof attributes !== 'object') {
+            const detail = resp.status >= 200 && resp.status < 300 ? 'no sensorInfo attributes' : `HTTP ${resp.status}`;
+            const first = !this.sensorsFailing.has(device.deviceId);
+            this.sensorsFailing.add(device.deviceId);
+            const message = `Coway ${context}: ${detail}; keeping last known particulate readings.`;
+            if (first)
+                this.opts.log.warn(message);
+            else
+                this.opts.log.debug(message);
+            return {};
+        }
+        this.sensorsFailing.delete(device.deviceId);
+        return attributes;
     }
     /**
      * Supplies (filter life), served from a per-device cache with a 30-minute
      * TTL — see SUPPLIES_TTL_MS. Polls between refreshes reuse the cached
-     * entries; the HTML scrape still runs every poll for live state.
+     * entries; /status still runs every poll for live state.
      */
     async getSupplies(device) {
         const cached = this.suppliesCache.get(device.deviceId);
@@ -231,7 +228,7 @@ class CowayClient {
         return entries;
     }
     async fetchSupplies(device) {
-        const url = `${endpoints_1.Endpoint.SECONDARY_BASE}${endpoints_1.Endpoint.PLACES}/${device.placeId}/devices/${device.deviceId}/supplies`;
+        const url = `${endpoints_1.Endpoint.BASE_URI}${endpoints_1.Endpoint.PLACES}/${device.placeId}/devices/${device.deviceId}/supplies`;
         const context = `supplies for ${device.name}`;
         await this.ensureFreshToken();
         const doFetch = () => (0, http_1.withRetry)(() => axios_1.default.get(url, {
@@ -251,7 +248,7 @@ class CowayClient {
         }), this.opts.log, context);
         let resp = await doFetch();
         if (resp.status === 401) {
-            // Same one-shot refresh-and-retry as fetchPurifierInfo: don't let a
+            // Same one-shot refresh-and-retry as authedJsonRequest: don't let a
             // server-side token revocation silently blank the filter data.
             await this.forceRefresh();
             resp = await doFetch();
@@ -379,10 +376,10 @@ class CowayClient {
      */
     // `any` for the same reason as authedJsonRequest.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    async authedJsonGet(url, params) {
-        const body = await this.authedJsonRequest('get', url, { params });
+    async authedJsonGet(url, params, context = url) {
+        const body = await this.authedJsonRequest('get', url, { params, context });
         if (body === undefined) {
-            throw new Error(`Coway returned non-JSON for ${url}`);
+            throw new Error(`Coway returned non-JSON for ${context}`);
         }
         return body;
     }
@@ -494,201 +491,6 @@ class CowayClient {
     }
 }
 exports.CowayClient = CowayClient;
-// The purifier page is a Next.js app. Its state rides in the React Server
-// Components "flight" stream, which the page embeds as a series of
-// `self.__next_f.push([1, "<chunk>"])` scripts. Chunks tagged 1 carry flight
-// data (other tags carry bootstrap and form state), and joining them in order
-// rebuilds the stream, since one row can straddle two chunks.
-const FLIGHT_PUSH_CALL = 'self.__next_f.push(';
-const FLIGHT_DATA_CHUNK = 1;
-/**
- * Pull the purifier's page-props object out of the product page: the object
- * that carries the `coreData` array and the `deviceStatusData` block every
- * state read starts from. Returns null when the page doesn't contain it.
- */
-function extractPurifierInfoFromHtml(html) {
-    return findPurifierInfo(readFlightStream(html));
-}
-function readFlightStream(html) {
-    const chunks = [];
-    const scriptRe = /<script\b[^>]*>([\s\S]*?)<\/script>/gi;
-    let match;
-    while ((match = scriptRe.exec(html)) !== null) {
-        const body = match[1];
-        const call = body.indexOf(FLIGHT_PUSH_CALL);
-        if (call < 0)
-            continue;
-        const start = body.indexOf('[', call + FLIGHT_PUSH_CALL.length);
-        const end = body.lastIndexOf(']');
-        if (start < 0 || end <= start)
-            continue;
-        // The chunk is a JSON string literal; decoding it as JSON (rather than
-        // stripping backslashes) keeps legitimately escaped characters intact.
-        const args = safeJsonParse(body.slice(start, end + 1));
-        if (Array.isArray(args) && args[0] === FLIGHT_DATA_CHUNK && typeof args[1] === 'string') {
-            chunks.push(args[1]);
-        }
-    }
-    return chunks.join('');
-}
-const PURIFIER_INFO_KEY = '"deviceStatusData"';
-/**
- * Find the first object, in document order, that looks like the purifier's
- * page props. The stream is a series of rows separated by newlines: mostly
- * JSON, which never contains a raw newline, mixed with row prefixes and raw
- * text. So the object sits on the same line as its `deviceStatusData` key,
- * and only those lines need searching. Scoping the search matters: decoding
- * the whole ~400 KB stream costs over 100 ms per poll on a Raspberry Pi, all
- * of it blocking Homebridge's event loop.
- */
-function findPurifierInfo(stream) {
-    let key = stream.indexOf(PURIFIER_INFO_KEY);
-    while (key >= 0) {
-        const lineStart = stream.lastIndexOf('\n', key) + 1;
-        const newline = stream.indexOf('\n', key);
-        const lineEnd = newline < 0 ? stream.length : newline;
-        const hit = searchSpan(stream, lineStart, lineEnd);
-        if (hit)
-            return hit;
-        key = stream.indexOf(PURIFIER_INFO_KEY, lineEnd);
-    }
-    return null;
-}
-/**
- * Try to decode a JSON value at each `{` in `text[from, to)`. When one
- * decodes, search inside it, then jump past its span instead of rescanning
- * the braces it contained.
- */
-function searchSpan(text, from, to) {
-    let i = text.indexOf('{', from);
-    while (i >= 0 && i < to) {
-        const end = jsonValueEnd(text, i, to);
-        const value = end < 0 ? null : safeJsonParse(text.slice(i, end));
-        if (value === null) {
-            i = text.indexOf('{', i + 1);
-            continue;
-        }
-        const hit = findInTree(value, isPurifierInfo);
-        if (hit)
-            return hit;
-        i = text.indexOf('{', end);
-    }
-    return null;
-}
-function isPurifierInfo(obj) {
-    return Array.isArray(obj.coreData)
-        && !!obj.deviceStatusData && typeof obj.deviceStatusData === 'object';
-}
-/** Pre-order (document-order) search of a decoded JSON tree. */
-function findInTree(root, match) {
-    const stack = [root];
-    while (stack.length > 0) {
-        const node = stack.pop();
-        if (!node || typeof node !== 'object')
-            continue;
-        if (!Array.isArray(node) && match(node))
-            return node;
-        const children = Object.values(node);
-        for (let k = children.length - 1; k >= 0; k--)
-            stack.push(children[k]);
-    }
-    return null;
-}
-/**
- * Index just past the JSON object or array that opens at `start`, or -1 if
- * it doesn't close before `limit`. Brackets inside string literals don't
- * count; whether the span is valid JSON is left to the parser.
- */
-function jsonValueEnd(text, start, limit) {
-    let depth = 0;
-    let inString = false;
-    for (let i = start; i < limit; i++) {
-        const ch = text[i];
-        if (inString) {
-            if (ch === '\\')
-                i++;
-            else if (ch === '"')
-                inString = false;
-        }
-        else if (ch === '"') {
-            inString = true;
-        }
-        else if (ch === '{' || ch === '[') {
-            depth++;
-        }
-        else if (ch === '}' || ch === ']') {
-            if (--depth === 0)
-                return i + 1;
-        }
-    }
-    return -1;
-}
-const DANGEROUS_JSON_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-/**
- * `JSON.parse` with a reviver that strips keys commonly used in
- * prototype-pollution exploits, in case the page is tampered with despite
- * our TLS + host-validation defenses. Returns null if the input doesn't
- * parse.
- */
-function safeJsonParse(text) {
-    try {
-        return JSON.parse(text, (key, value) => {
-            if (DANGEROUS_JSON_KEYS.has(key))
-                return undefined;
-            return value;
-        });
-    }
-    catch {
-        return null;
-    }
-}
-function readPath(obj, path) {
-    if (!obj)
-        return undefined;
-    // `any` because the walk crosses untyped scraped JSON; the guard below
-    // re-checks the shape at every step.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let cur = obj;
-    for (const key of path.split('.')) {
-        if (cur == null || typeof cur !== 'object')
-            return undefined;
-        cur = cur[key];
-    }
-    return cur;
-}
-/**
- * Walk purifier_info.coreData[*] and find the entry whose `data` carries a
- * `sensorInfo` block, then return its `attributes`. cowayaio does the same.
- */
-function findSensorAttributes(purifierInfo) {
-    const coreData = purifierInfo?.coreData;
-    if (!Array.isArray(coreData))
-        return {};
-    for (const entry of coreData) {
-        const sensorInfo = entry?.data?.sensorInfo;
-        if (sensorInfo?.attributes && typeof sensorInfo.attributes === 'object') {
-            return sensorInfo.attributes;
-        }
-    }
-    return {};
-}
-/**
- * Walk purifier_info.coreData[*] for the entry whose `data` carries
- * `currentMcuVer`. cowayaio reports this as the device's firmware version.
- * Coway's current page omits it; the accessory then keeps its cached
- * firmware revision.
- */
-function findMcuVersion(purifierInfo) {
-    const coreData = purifierInfo?.coreData;
-    if (!Array.isArray(coreData))
-        return undefined;
-    for (const entry of coreData) {
-        const ver = entry?.data?.currentMcuVer;
-        if (typeof ver === 'string' && ver.length > 0)
-            return ver;
-    }
-    return undefined;
-}
 // The status block reports the mode register numerically; compare via
 // String() against the shared command-value table so read and write can't
 // disagree about what each register value means.
@@ -718,6 +520,16 @@ function aqLevelFromGrade(grade) {
             return 0;
     }
 }
+// Prefer the PM10 grade, as the IoCare app does, and fall back to the PM2.5
+// grade on models that report only that one. 0 or a missing key means no grade.
+function gradeFromStatus(status) {
+    for (const key of [endpoints_1.StatusKey.PM10_GRADE, endpoints_1.StatusKey.PM25_GRADE]) {
+        const grade = Number(status[key]);
+        if (Number.isInteger(grade) && grade >= 1 && grade <= 4)
+            return grade;
+    }
+    return undefined;
+}
 function clampFanSpeed(v) {
     const n = Number(v);
     if (Number.isFinite(n) && n >= 1 && n <= 6)
@@ -738,7 +550,7 @@ function pickNumber(...vals) {
     }
     return undefined;
 }
-function assembleDeviceState(status, sensors, aqGrade, supplies, mcuVersion, log) {
+function assembleDeviceState(status, sensors, supplies, log) {
     const power = String(status[endpoints_1.Attribute.POWER]) === endpoints_1.PowerValue.ON;
     const mode = modeFromRegister(status[endpoints_1.Attribute.MODE]);
     const fanSpeed = clampFanSpeed(status[endpoints_1.Attribute.FAN_SPEED]);
@@ -773,7 +585,7 @@ function assembleDeviceState(status, sensors, aqGrade, supplies, mcuVersion, log
         ?? sensorDerivedFilterPct(sensors, endpoints_1.SensorKey.MAX2_FILTER_USED_PCT);
     const pm25 = pickNumber(sensors[endpoints_1.SensorKey.PM25], sensors[endpoints_1.SensorKey.PM25_IDX]);
     const pm10 = pickNumber(sensors[endpoints_1.SensorKey.PM10], sensors[endpoints_1.SensorKey.PM10_IDX]);
-    const airQuality = aqLevelFromGrade(aqGrade?.iaqGrade);
+    const airQuality = aqLevelFromGrade(gradeFromStatus(status));
     return {
         power,
         mode,
@@ -785,7 +597,6 @@ function assembleDeviceState(status, sensors, aqGrade, supplies, mcuVersion, log
         preFilterPct,
         max2FilterPct,
         timerMinutesRemaining,
-        mcuVersion,
     };
 }
 function sensorDerivedFilterPct(sensors, key) {

@@ -37,7 +37,7 @@ exports.LIGHT_SWITCH_MODELS = {
 exports.LIGHT_SWITCH_UNKNOWN = false;
 exports.PM_CAPABILITIES = {
     // Verified
-    'AP-2015E': { pm10: true, pm25: false }, // Airmega 400S
+    'AP-2015E': { pm10: false, pm25: false }, // Airmega 400S — relative readings, see above
     // Unverified — sourced from HA's documented per-model availability
     'AP-1521E': { pm10: true, pm25: false }, // Airmega 300S
     'AP-1515G': { pm10: true, pm25: false }, // Airmega 300S variant (issue #8)

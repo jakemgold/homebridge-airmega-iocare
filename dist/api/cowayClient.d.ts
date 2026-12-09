@@ -14,6 +14,8 @@ export declare class CowayClient {
     private refreshInFlight?;
     private readonly suppliesCache;
     private rateLimitedUntil;
+    private readonly sensorsRefused;
+    private readonly sensorsFailing;
     constructor(opts: CowayClientOptions);
     /** True while polling should stay away from Coway after a rate limit. */
     isRateLimited(): boolean;
@@ -25,11 +27,15 @@ export declare class CowayClient {
     login(): Promise<void>;
     listDevices(): Promise<CowayDevice[]>;
     /**
-     * Fetch the full state of one purifier: an HTML scrape for the bulk of the
-     * state, plus the filter-life JSON call (cached, see SUPPLIES_TTL_MS).
-     * Mirrors cowayaio's `async_get_purifiers_data`.
+     * Fetch the full state of one purifier: control state and the air quality
+     * grade from /status, filter life from /supplies (cached, see
+     * SUPPLIES_TTL_MS), and, with `withSensors`, particulate readings from
+     * /sensor. Pass `withSensors` only for models whose readings are real
+     * concentrations: the 400S's are relative, per Coway's IoT team.
      */
-    getDeviceState(device: CowayDevice): Promise<DeviceState>;
+    getDeviceState(device: CowayDevice, opts: {
+        withSensors: boolean;
+    }): Promise<DeviceState>;
     /**
      * Send a single Coway control attribute write to the device.
      * `attribute` is a hex-string from `Attribute.*` in deviceCodes.ts; `value`
@@ -43,11 +49,16 @@ export declare class CowayClient {
      * user-initiated; one that hits the limit just extends the pause.
      */
     private watchRateLimit;
-    private fetchPurifierInfo;
+    private fetchStatus;
+    /**
+     * Particulate readings. Never fails the poll: on an error the accessory
+     * keeps its last known PM values, and the grade from /status still updates.
+     */
+    private fetchSensors;
     /**
      * Supplies (filter life), served from a per-device cache with a 30-minute
      * TTL — see SUPPLIES_TTL_MS. Polls between refreshes reuse the cached
-     * entries; the HTML scrape still runs every poll for live state.
+     * entries; /status still runs every poll for live state.
      */
     private getSupplies;
     private fetchSupplies;

@@ -14,17 +14,18 @@
 export declare const LIGHT_SWITCH_MODELS: Record<string, boolean>;
 export declare const LIGHT_SWITCH_UNKNOWN = false;
 /**
- * Per-model PM sensor availability for the Airmega family.
+ * Per-model particulate density (PM2.5 / PM10) exposure for the Airmega family.
+ * A model with any `true` here also costs one /sensor read per poll.
  *
  * The IoCare+ API exposes PM2.5 and PM10 differently depending on the model.
  * Some models report only PM10 (the AIRMEGA family), others only PM2.5 (IconS),
  * and one model (250S) reports both. Mapping is sourced from the
- * home-assistant-iocare README and `sensor.py` gating, plus a live API probe
- * against a 400S that confirmed the 400S row.
+ * home-assistant-iocare README and `sensor.py` gating.
  *
- * Verified live: AP-2015E (400S). The 400S response has no `'0001'` sensor key
- * at all; `PM25_IDX` is present but always 0 — i.e. it's a placeholder, not a
- * real reading. PM10 lives at `'0002'` and reflects the device's actual sensor.
+ * The 400S exposes neither. Coway's IoT team confirmed (Dec 2026) that its
+ * particulate sensor reports relative values, not µg/m³, so showing them as
+ * densities would mislead; the IoCare app doesn't show them either. Its air
+ * quality grade still comes from /status.
  *
  * Unverified rows come from HA's documentation. If your purifier is listed
  * here but the productModel string doesn't match what Coway returns for it,

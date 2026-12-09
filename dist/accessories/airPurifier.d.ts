@@ -14,7 +14,6 @@ export declare class AirPurifierAccessory {
     private readonly accessoryInfo;
     private readonly presetServices;
     private readonly lightService?;
-    private lastFirmwareRevision?;
     private readonly fanSpeedDebouncer;
     private state?;
     private pollHandle?;
@@ -49,13 +48,6 @@ export declare class AirPurifierAccessory {
     private notePollFailure;
     private refresh;
     private pushUpdates;
-    /**
-     * Update the AccessoryInformation FirmwareRevision when Coway returns a
-     * dotted-numeric MCU version. Skipped silently if the value doesn't match
-     * HAP's required format, since pushing a non-conforming string would only
-     * earn a warning and a revert to the default.
-     */
-    private pushFirmwareRevision;
     private clearAllPresets;
     /**
      * Wrap a characteristic set handler so a failed command logs one line and

@@ -39,8 +39,4 @@ export interface DeviceState {
   preFilterPct?: number;   // 0–100
   max2FilterPct?: number;  // 0–100
   timerMinutesRemaining?: number;
-  // Coway's MCU/firmware version string (e.g. '1.0.6'), from the status page's
-  // `coreData` block when present, so OTA updates flow through to the HomeKit
-  // FirmwareRevision characteristic. Coway's current page omits it.
-  mcuVersion?: string;
 }

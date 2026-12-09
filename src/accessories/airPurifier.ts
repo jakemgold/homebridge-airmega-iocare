@@ -29,10 +29,9 @@ const LIGHT_SUBTYPE = 'led';
 
 // HAP requires FirmwareRevision to be a dotted numeric string (e.g. '1.0.6').
 // Anything that doesn't match raises a "not a valid value" warning and the
-// characteristic falls back to its default — so we validate before pushing.
+// characteristic falls back to its default.
 const FIRMWARE_REVISION_RE = /^\d+(\.\d+){0,2}$/;
-// Used until the first state poll lands a real value, and as a defensive
-// fallback if Coway ever returns a non-numeric MCU string.
+// Coway's API doesn't report the purifier's firmware version.
 const FIRMWARE_REVISION_FALLBACK = '0.0.0';
 
 // Coalesce rapid-fire characteristic writes (Apple Home spams them when the
@@ -68,7 +67,6 @@ export class AirPurifierAccessory {
   private readonly accessoryInfo: Service;
   private readonly presetServices = new Map<PresetSpec['key'], Service>();
   private readonly lightService?: Service;
-  private lastFirmwareRevision?: string;
 
   private readonly fanSpeedDebouncer: Debouncer<1 | 2 | 3>;
 
@@ -120,14 +118,10 @@ export class AirPurifierAccessory {
       .setCharacteristic(C.Manufacturer, 'Coway')
       .setCharacteristic(C.Model, this.device.productModel ?? this.device.model)
       .setCharacteristic(C.SerialNumber, this.device.serial ?? this.device.deviceId);
-    // Preserve a firmware version restored from the accessory cache rather
-    // than stomping it back to the fallback on every restart — the real value
-    // only returns with the first successful poll, which a Coway outage at
-    // boot can postpone indefinitely.
+    // Keep a valid firmware version restored from the accessory cache (older
+    // releases read one from Coway's status page); otherwise use the fallback.
     const cachedFw = this.accessoryInfo.getCharacteristic(C.FirmwareRevision).value;
-    if (typeof cachedFw === 'string' && FIRMWARE_REVISION_RE.test(cachedFw)) {
-      this.lastFirmwareRevision = cachedFw;
-    } else {
+    if (typeof cachedFw !== 'string' || !FIRMWARE_REVISION_RE.test(cachedFw)) {
       this.accessoryInfo.setCharacteristic(C.FirmwareRevision, FIRMWARE_REVISION_FALLBACK);
     }
 
@@ -444,7 +438,9 @@ export class AirPurifierAccessory {
     this.refreshing = true;
     try {
       const epochAtFetch = this.commandEpoch;
-      const snapshot = await this.platform.client.getDeviceState(this.device);
+      const snapshot = await this.platform.client.getDeviceState(this.device, {
+        withSensors: this.pmCaps.pm10 || this.pmCaps.pm25,
+      });
       // Coway responded — the outage (if any) is over, whether or not we
       // adopt this particular snapshot below.
       if (this.consecutivePollFailures >= POLL_FAILURE_WARN_THRESHOLD) {
@@ -516,23 +512,6 @@ export class AirPurifierAccessory {
     }
 
     this.lightService?.updateCharacteristic(C.On, this.state.lightOn);
-
-    this.pushFirmwareRevision(this.state.mcuVersion);
-  }
-
-  /**
-   * Update the AccessoryInformation FirmwareRevision when Coway returns a
-   * dotted-numeric MCU version. Skipped silently if the value doesn't match
-   * HAP's required format, since pushing a non-conforming string would only
-   * earn a warning and a revert to the default.
-   */
-  private pushFirmwareRevision(mcuVersion: string | undefined): void {
-    if (!mcuVersion || !FIRMWARE_REVISION_RE.test(mcuVersion)) return;
-    if (mcuVersion === this.lastFirmwareRevision) return;
-    this.accessoryInfo.updateCharacteristic(
-      this.platform.Characteristic.FirmwareRevision, mcuVersion,
-    );
-    this.lastFirmwareRevision = mcuVersion;
   }
 
   private clearAllPresets(): void {

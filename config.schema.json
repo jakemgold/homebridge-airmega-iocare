@@ -33,7 +33,8 @@
         "title": "Polling interval (seconds)",
         "type": "integer",
         "default": 60,
-        "minimum": 30
+        "minimum": 60,
+        "description": "How often to read each purifier's state. Coway allows at most one read per minute."
       },
       "exposeLight": {
         "title": "Expose LED display as a switch",

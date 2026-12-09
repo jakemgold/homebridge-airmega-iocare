@@ -6,17 +6,15 @@ export declare const Endpoint: {
     readonly PLACES: "/com/places";
     readonly AIR: "/air/devices";
     readonly NOTICES: "/com/notices";
+    readonly DEVICES: "/com/devices";
     readonly OAUTH_URL: "https://id.coway.com/auth/realms/cw-account/protocol/openid-connect/auth";
     readonly REDIRECT_URL: "https://iocare-redirect.iotsvc.coway.com/redirect_bridge_empty.html";
     readonly R2_OAUTH_URL: "https://id.coway.com/r2/authorization/oidc/auth";
     readonly R2_AUTHENTICATE_URL: "https://id.coway.com/r2/authorization/authenticate-rest";
-    readonly PURIFIER_HTML_BASE: "https://iocare2.coway.com/en";
-    readonly SECONDARY_BASE: "https://iocare2.coway.com/api/proxy/api/v1";
 };
 export declare const Parameter: {
     readonly CLIENT_ID: "cwid-prd-iocare-plus-25MJGcYX";
     readonly CLIENT_NAME: "IOCARE";
-    readonly APP_VERSION: "2.15.0";
     readonly TIMEZONE: "America/Kentucky/Louisville";
 };
 export declare const R2_XSRF_COOKIE = "cwxsrf";
@@ -26,9 +24,6 @@ export declare const Header: {
     readonly ACCEPT_LANG: "en";
     readonly COWAY_LANGUAGE: "en-US,en;q=0.9";
     readonly CONTENT_JSON: "application/json";
-    readonly THEME: "light";
-    readonly CALLING_PAGE: "product";
-    readonly SOURCE_PATH: "iOS";
     readonly USER_AGENT: `homebridge-airmega-iocare/${string}`;
 };
 export declare const Attribute: {
@@ -53,6 +48,10 @@ export declare const ModeValue: {
 export declare const LightMode: {
     readonly OFF: "0";
     readonly ON: "2";
+};
+export declare const StatusKey: {
+    readonly PM10_GRADE: "000E";
+    readonly PM25_GRADE: "002F";
 };
 export declare const SensorKey: {
     readonly PM25: "0001";

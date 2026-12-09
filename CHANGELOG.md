@@ -4,6 +4,15 @@ All notable changes to `homebridge-airmega-iocare` are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- The plugin reads purifier status from Coway's status API instead of its 470 KB web page. Each update downloads far less data, and Coway redesigning the web page can no longer break status updates. Filter life now comes from the address in Coway's integration guide.
+- The polling interval minimum is now 60 seconds, because Coway asks integrations never to read a purifier more than once a minute. A configured value below 60 now uses 60 and logs a warning.
+
+### Fixed
+- The Airmega 400S no longer shows a PM10 density. Coway confirmed that the 400S's particulate sensor reports relative values, not µg/m³, so the number in Apple Home was misleading. The air quality level still comes from the purifier's own grade, the same one that drives its indicator light.
+
 ## [1.1.2] — 2026-12-04
 
 A maintenance release with a security fix. No configuration changes are needed.
