@@ -26,6 +26,7 @@ export const LIGHT_SWITCH_MODELS: Record<string, boolean> = {
   'AP-1521E':   true,  // Airmega 300S
   'AP-1515G':   true,  // Airmega 300S variant (issue #8)
   'AP-1512HHS': true,  // Airmega MightyS
+  'AP-1519P':   true,  // Airmega MightyS, Bluetooth version (per Coway's IoT team)
   'AP-1719A':   false, // Airmega 250S — inverted multi-mode register
   'AP-1720G':   false, // Airmega 250S variant (issue #9) — inverted multi-mode register
   'AP-1722B':   false, // Airmega IconS — inverted multi-mode register
@@ -44,10 +45,12 @@ export const LIGHT_SWITCH_UNKNOWN = false;
  * and one model (250S) reports both. Mapping is sourced from the
  * home-assistant-iocare README and `sensor.py` gating.
  *
- * The 400S exposes neither. Coway's IoT team confirmed (Dec 2026) that its
- * particulate sensor reports relative values, not µg/m³, so showing them as
- * densities would mislead; the IoCare app doesn't show them either. Its air
- * quality grade still comes from /status.
+ * Coway's IoT team listed (Dec 2026) the models whose particulate sensor
+ * reports relative values, not µg/m³: the 400S, the 300S (AP-1515G), and the
+ * MightyS (AP-1512HHS, AP-1519P). Showing those as densities would mislead,
+ * and the IoCare app doesn't show them either, so those rows expose nothing;
+ * their air quality grade still comes from /status. Coway says every other
+ * model's /sensor reports real concentrations.
  *
  * Unverified rows come from HA's documentation. If your purifier is listed
  * here but the productModel string doesn't match what Coway returns for it,
@@ -61,10 +64,12 @@ export interface PmCapabilities {
 export const PM_CAPABILITIES: Record<string, PmCapabilities> = {
   // Verified
   'AP-2015E':   { pm10: false, pm25: false }, // Airmega 400S — relative readings, see above
+  // Relative readings per Coway's IoT team, see above
+  'AP-1515G':   { pm10: false, pm25: false }, // Airmega 300S (issue #8)
+  'AP-1512HHS': { pm10: false, pm25: false }, // Airmega MightyS
+  'AP-1519P':   { pm10: false, pm25: false }, // Airmega MightyS, Bluetooth version
   // Unverified — sourced from HA's documented per-model availability
-  'AP-1521E':   { pm10: true,  pm25: false }, // Airmega 300S
-  'AP-1515G':   { pm10: true,  pm25: false }, // Airmega 300S variant (issue #8)
-  'AP-1512HHS': { pm10: true,  pm25: false }, // Airmega MightyS
+  'AP-1521E':   { pm10: true,  pm25: false }, // Airmega 300S (code not on Coway's list; asking)
   'AP-1719A':   { pm10: true,  pm25: true  }, // Airmega 250S
   'AP-1720G':   { pm10: true,  pm25: true  }, // Airmega 250S variant (issue #9)
   'AP-1722B':   { pm10: false, pm25: true  }, // Airmega IconS
@@ -113,6 +118,7 @@ export const PRESET_CAPABILITIES: Record<string, PresetCapabilities> = {
   'AP-1521E':   { sleep: true,  eco: false, smart: false }, // Airmega 300S
   'AP-1515G':   { sleep: true,  eco: false, smart: false }, // Airmega 300S variant (issue #8)
   'AP-1512HHS': { sleep: false, eco: true,  smart: false }, // Airmega MightyS
+  'AP-1519P':   { sleep: false, eco: true,  smart: false }, // Airmega MightyS, Bluetooth version
   'AP-1719A':   { sleep: true,  eco: false, smart: true  }, // Airmega 250S
   'AP-1720G':   { sleep: true,  eco: false, smart: true  }, // Airmega 250S variant (issue #9)
   'AP-1722B':   { sleep: true,  eco: false, smart: false }, // Airmega IconS

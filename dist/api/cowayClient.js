@@ -30,6 +30,9 @@ class CowayClient {
     // the account. Rate limits are account-wide, so one pause covers every
     // purifier sharing this client.
     rateLimitedUntil = 0;
+    // Purifiers whose /connection reads Coway refused even with a fresh token.
+    // They're treated as always online, as before the plugin checked.
+    connectionRefused = new Set();
     // Purifiers whose /sensor reads Coway refused. Coway lets some sign-ins
     // read /status but not /sensor, so stop asking until the next restart.
     sensorsRefused = new Set();
@@ -88,17 +91,21 @@ class CowayClient {
         return result;
     }
     /**
-     * Fetch the full state of one purifier: control state and the air quality
-     * grade from /status, filter life from /supplies (cached, see
-     * SUPPLIES_TTL_MS), and, with `withSensors`, particulate readings from
-     * /sensor. Pass `withSensors` only for models whose readings are real
-     * concentrations: the 400S's are relative, per Coway's IoT team.
+     * Poll one purifier. /connection first, as Coway's own app does: an offline
+     * purifier has no current state, so the other reads are skipped. Online, the
+     * snapshot carries control state and the air quality grade from /status,
+     * filter life from /supplies (cached, see SUPPLIES_TTL_MS), and, with
+     * `withSensors`, particulate readings from /sensor. Pass `withSensors` only
+     * for models whose readings are real concentrations (see deviceCodes.ts).
      */
     async getDeviceState(device, opts) {
         if (!this.tokens) {
             throw new Error('CowayClient.getDeviceState() called before login()');
         }
         return this.watchRateLimit(async () => {
+            if (!await this.fetchOnline(device)) {
+                return { online: false };
+            }
             const [status, supplies] = await Promise.all([
                 this.fetchStatus(device),
                 this.getSupplies(device),
@@ -107,7 +114,7 @@ class CowayClient {
             // 401 refresh, so a 401 from /sensor means Coway refuses it for this
             // sign-in, not that the token expired.
             const sensors = opts.withSensors ? await this.fetchSensors(device) : {};
-            return assembleDeviceState(status, sensors, supplies, this.opts.log);
+            return { online: true, state: assembleDeviceState(status, sensors, supplies, this.opts.log) };
         });
     }
     /**
@@ -161,6 +168,41 @@ class CowayClient {
             }
             throw err;
         }
+    }
+    /**
+     * Whether Coway's server can reach the purifier. A 401 gets the usual
+     * one-shot token refresh; a second 401 (or a 403) means Coway refuses this
+     * read for the current sign-in, so the purifier is treated as online from
+     * then on rather than failing every poll.
+     */
+    async fetchOnline(device) {
+        if (this.connectionRefused.has(device.deviceId))
+            return true;
+        const context = `connection status for ${device.name}`;
+        await this.ensureFreshToken();
+        const doFetch = () => (0, http_1.withRetry)(() => axios_1.default.get(`${endpoints_1.Endpoint.BASE_URI}${endpoints_1.Endpoint.DEVICES}/${device.deviceId}/connection`, {
+            headers: this.authHeaders(),
+            ...(0, http_1.baseRequestConfig)(),
+        }), this.opts.log, context);
+        let resp = await doFetch();
+        if (resp.status === 401) {
+            await this.forceRefresh();
+            resp = await doFetch();
+        }
+        if (resp.status === 401 || resp.status === 403) {
+            this.connectionRefused.add(device.deviceId);
+            this.opts.log.info(`Coway does not share connection status for ${device.name} with this sign-in; ` +
+                'the plugin cannot tell when it goes offline.');
+            return true;
+        }
+        this.assertResponseOk(resp, context);
+        const connected = resp.data?.data?.isConnection;
+        if (typeof connected !== 'boolean') {
+            // Don't take a purifier offline on a response we can't read.
+            this.opts.log.debug(`Coway ${context}: no isConnection flag (body=${(0, redact_1.redactBody)(resp.data)}); assuming online.`);
+            return true;
+        }
+        return connected;
     }
     async fetchStatus(device) {
         const context = `status for ${device.name}`;

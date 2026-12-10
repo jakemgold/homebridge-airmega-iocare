@@ -22,10 +22,12 @@ export declare const LIGHT_SWITCH_UNKNOWN = false;
  * and one model (250S) reports both. Mapping is sourced from the
  * home-assistant-iocare README and `sensor.py` gating.
  *
- * The 400S exposes neither. Coway's IoT team confirmed (Dec 2026) that its
- * particulate sensor reports relative values, not µg/m³, so showing them as
- * densities would mislead; the IoCare app doesn't show them either. Its air
- * quality grade still comes from /status.
+ * Coway's IoT team listed (Dec 2026) the models whose particulate sensor
+ * reports relative values, not µg/m³: the 400S, the 300S (AP-1515G), and the
+ * MightyS (AP-1512HHS, AP-1519P). Showing those as densities would mislead,
+ * and the IoCare app doesn't show them either, so those rows expose nothing;
+ * their air quality grade still comes from /status. Coway says every other
+ * model's /sensor reports real concentrations.
  *
  * Unverified rows come from HA's documentation. If your purifier is listed
  * here but the productModel string doesn't match what Coway returns for it,

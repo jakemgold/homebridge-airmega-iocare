@@ -40,3 +40,9 @@ export interface DeviceState {
   max2FilterPct?: number;  // 0–100
   timerMinutesRemaining?: number;
 }
+
+// One poll's result. Coway reports whether the purifier is connected; an
+// offline purifier has no current state to report.
+export type DeviceSnapshot =
+  | { online: true; state: DeviceState }
+  | { online: false };

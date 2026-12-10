@@ -20,8 +20,9 @@ exports.Endpoint = {
     PLACES: '/com/places',
     AIR: '/air/devices',
     NOTICES: '/com/notices',
-    // Per-device reads: `${DEVICES}/{serial}/status` (control state and the
-    // air quality grade) and `${DEVICES}/{serial}/sensor` (particulate readings).
+    // Per-device reads under `${DEVICES}/{serial}`: /connection (online or
+    // not), /status (control state and the air quality grade), and /sensor
+    // (particulate readings).
     DEVICES: '/com/devices',
     // OAuth / OIDC
     OAUTH_URL: 'https://id.coway.com/auth/realms/cw-account/protocol/openid-connect/auth',

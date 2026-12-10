@@ -37,6 +37,7 @@ Each registered purifier appears as a single tile with these controls:
 - **Display Light** on/off (the LED panel on the front of the unit)
 - **Air quality** sub-tile reporting the purifier's own 1–4 grade, the same one that drives its indicator light, plus particulate density on some models ([varies by model](#controls-by-model))
 - **Filter alerts** for both the Pre-filter and the Max2 (HEPA) filter
+- **No Response** while the purifier is offline (unplugged or off Wi-Fi), instead of stale values
 
 State refreshes on a configurable polling interval (default 60s). HomeKit reflects out-of-band changes made via the unit itself or the IoCare+ app.
 
@@ -70,12 +71,12 @@ Coway exposes different presets and sensors per model, so the plugin only regist
 | Model   | Preset switch(es) | Particulate density |
 |---------|-------------------|---------------------|
 | 400S    | Sleep             | None (grade only)   |
-| 300S    | Sleep             | PM10                |
-| MightyS | Eco               | PM10                |
+| 300S    | Sleep             | None (grade only)   |
+| MightyS | Eco               | None (grade only)   |
 | 250S    | Sleep, Smart      | PM2.5 + PM10        |
 | IconS   | Sleep             | PM2.5               |
 
-The 400S's particulate sensor reports relative values, not µg/m³, as Coway confirmed. So the plugin shows only the 400S's air quality grade, as the IoCare+ app does.
+On the 400S, 300S, and MightyS, the particulate sensor reports relative values, not µg/m³, as Coway confirmed. So on those models the plugin shows only the air quality grade, as the IoCare+ app does.
 
 On the 400S and 300S, "Smart" and "Eco" are **not** switches — they're firmware-driven sub-states the unit enters automatically while in **Auto**, so there's nothing for the user to toggle. The plugin reports them as Auto, matching the unit and the IoCare+ app. Only the 400S row is verified live; the others follow Coway's per-model documentation and the upstream `cowayaio` / home-assistant-iocare references.
 

@@ -21,3 +21,9 @@ export interface DeviceState {
     max2FilterPct?: number;
     timerMinutesRemaining?: number;
 }
+export type DeviceSnapshot = {
+    online: true;
+    state: DeviceState;
+} | {
+    online: false;
+};
