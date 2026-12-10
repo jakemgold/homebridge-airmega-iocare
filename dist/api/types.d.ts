@@ -20,5 +20,10 @@ export interface DeviceState {
     preFilterPct?: number;
     max2FilterPct?: number;
     timerMinutesRemaining?: number;
-    mcuVersion?: string;
 }
+export type DeviceSnapshot = {
+    online: true;
+    state: DeviceState;
+} | {
+    online: false;
+};

@@ -3,11 +3,9 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.MAX_RESPONSE_BYTES = void 0;
 exports.baseRequestConfig = baseRequestConfig;
 exports.withRetry = withRetry;
-// Cap any single response we accept from Coway. The purifier status page is
-// the largest legitimate response (~470 KB decompressed), so 8 MB leaves room
-// for the page to keep growing while still preventing a misbehaving or
-// hostile response from OOM-ing the Homebridge process via axios's response
-// buffer.
+// Cap any single response we accept from Coway. Every legitimate response is
+// far smaller; the cap stops a misbehaving or hostile response from OOM-ing
+// the Homebridge process via axios's response buffer.
 exports.MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 // Retry parameters for transient failures: 5xx responses and network-level
 // errors (timeout, connection reset, DNS — the same outage often surfaces

@@ -14,9 +14,9 @@ export declare class AirPurifierAccessory {
     private readonly accessoryInfo;
     private readonly presetServices;
     private readonly lightService?;
-    private lastFirmwareRevision?;
     private readonly fanSpeedDebouncer;
     private state?;
+    private online;
     private pollHandle?;
     private presetExitHandle?;
     private refreshing;
@@ -49,13 +49,6 @@ export declare class AirPurifierAccessory {
     private notePollFailure;
     private refresh;
     private pushUpdates;
-    /**
-     * Update the AccessoryInformation FirmwareRevision when Coway returns a
-     * dotted-numeric MCU version. Skipped silently if the value doesn't match
-     * HAP's required format, since pushing a non-conforming string would only
-     * earn a warning and a revert to the default.
-     */
-    private pushFirmwareRevision;
     private clearAllPresets;
     /**
      * Wrap a characteristic set handler so a failed command logs one line and
@@ -63,6 +56,26 @@ export declare class AirPurifierAccessory {
      * escaping a set handler makes HAP log it as an unhandled error with a full
      * stack trace.
      */
+    /** Read handler wrapper: while offline, reads fail and Apple Home shows No Response. */
+    private ifOnline;
+    /**
+     * Every value characteristic this accessory reports, skipping the names.
+     * Read from the services as they are, so an optional characteristic this
+     * model doesn't expose (PM10 on the 400S) is never added back.
+     */
+    private liveCharacteristics;
+    /**
+     * Mark every value as failed so Apple Home shows No Response. Reads of
+     * characteristics with an onGet handler fail through ifOnline; the others
+     * keep this error until a real value replaces it.
+     */
+    private setLiveCharacteristicsError;
+    /**
+     * Clear the offline error, restoring each characteristic's last value.
+     * pushUpdates skips values Coway didn't return (filter life, PM), and those
+     * would otherwise stay failed.
+     */
+    private clearLiveCharacteristicsError;
     private guardCommand;
     /**
      * Set both `Name` (the static, often hidden identifier) and `ConfiguredName`

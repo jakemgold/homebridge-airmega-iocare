@@ -7,3 +7,5 @@ export const PLUGIN_NAME = 'homebridge-airmega-iocare';
 export const PLUGIN_VERSION: string = require('../package.json').version;
 
 export const DEFAULT_POLL_SECONDS = 60;
+// Coway's IoT team: never poll a purifier more than once a minute.
+export const MIN_POLL_SECONDS = 60;

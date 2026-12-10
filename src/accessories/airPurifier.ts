@@ -1,8 +1,9 @@
 import {
-  PlatformAccessory, Service, CharacteristicValue,
+  Characteristic, PlatformAccessory, Service, CharacteristicValue,
 } from 'homebridge';
 
 import { AirmegaPlatform } from '../platform';
+import { PLUGIN_VERSION } from '../settings';
 import { Attribute, LightMode, ModeValue, PowerValue } from '../api/endpoints';
 import { CowayDevice, DeviceState } from '../api/types';
 import {
@@ -27,13 +28,11 @@ const PRESETS: readonly PresetSpec[] = [
 
 const LIGHT_SUBTYPE = 'led';
 
-// HAP requires FirmwareRevision to be a dotted numeric string (e.g. '1.0.6').
-// Anything that doesn't match raises a "not a valid value" warning and the
-// characteristic falls back to its default — so we validate before pushing.
-const FIRMWARE_REVISION_RE = /^\d+(\.\d+){0,2}$/;
-// Used until the first state poll lands a real value, and as a defensive
-// fallback if Coway ever returns a non-numeric MCU string.
-const FIRMWARE_REVISION_FALLBACK = '0.0.0';
+// Coway's API doesn't report the purifier's firmware version, so Apple Home's
+// Firmware field shows the plugin version instead. That tells a user which
+// release they run when they report a problem. HAP requires a dotted numeric
+// string (e.g. '1.2.0'), so a prerelease suffix like '-beta.1' is dropped.
+const FIRMWARE_REVISION = PLUGIN_VERSION.match(/^\d+(\.\d+){0,2}/)?.[0] ?? '0.0.0';
 
 // Coalesce rapid-fire characteristic writes (Apple Home spams them when the
 // user drags a slider) and only fire the latest value once the user pauses.
@@ -68,11 +67,13 @@ export class AirPurifierAccessory {
   private readonly accessoryInfo: Service;
   private readonly presetServices = new Map<PresetSpec['key'], Service>();
   private readonly lightService?: Service;
-  private lastFirmwareRevision?: string;
 
   private readonly fanSpeedDebouncer: Debouncer<1 | 2 | 3>;
 
   private state?: DeviceState;
+  // False while Coway reports the purifier offline; Apple Home then shows
+  // "No Response" instead of the last known state.
+  private online = true;
   private pollHandle?: NodeJS.Timeout;
   private presetExitHandle?: NodeJS.Timeout;
   private refreshing = false;
@@ -119,17 +120,8 @@ export class AirPurifierAccessory {
     this.accessoryInfo
       .setCharacteristic(C.Manufacturer, 'Coway')
       .setCharacteristic(C.Model, this.device.productModel ?? this.device.model)
-      .setCharacteristic(C.SerialNumber, this.device.serial ?? this.device.deviceId);
-    // Preserve a firmware version restored from the accessory cache rather
-    // than stomping it back to the fallback on every restart — the real value
-    // only returns with the first successful poll, which a Coway outage at
-    // boot can postpone indefinitely.
-    const cachedFw = this.accessoryInfo.getCharacteristic(C.FirmwareRevision).value;
-    if (typeof cachedFw === 'string' && FIRMWARE_REVISION_RE.test(cachedFw)) {
-      this.lastFirmwareRevision = cachedFw;
-    } else {
-      this.accessoryInfo.setCharacteristic(C.FirmwareRevision, FIRMWARE_REVISION_FALLBACK);
-    }
+      .setCharacteristic(C.SerialNumber, this.device.serial ?? this.device.deviceId)
+      .setCharacteristic(C.FirmwareRevision, FIRMWARE_REVISION);
 
     this.purifier = accessory.getService(S.AirPurifier) ?? accessory.addService(S.AirPurifier);
     this.setServiceName(this.purifier, this.device.name);
@@ -139,26 +131,26 @@ export class AirPurifierAccessory {
     this.purifier.setPrimaryService(true);
 
     this.purifier.getCharacteristic(C.Active)
-      .onGet(() => this.state?.power ? 1 : 0)
+      .onGet(() => this.ifOnline(() => this.state?.power ? 1 : 0))
       .onSet(this.guardCommand('power', v => this.handlePowerSet(v)));
 
     this.purifier.getCharacteristic(C.CurrentAirPurifierState)
-      .onGet(() => this.state?.power ? 2 : 0); // 2 = purifying, 0 = inactive
+      .onGet(() => this.ifOnline(() => this.state?.power ? 2 : 0)); // 2 = purifying, 0 = inactive
 
     this.purifier.getCharacteristic(C.TargetAirPurifierState)
-      .onGet(() => this.isAutoForUser(this.state?.mode) ? 1 : 0)
+      .onGet(() => this.ifOnline(() => this.isAutoForUser(this.state?.mode) ? 1 : 0))
       .onSet(this.guardCommand('mode', v => this.handleTargetStateSet(v)));
 
     this.purifier.getCharacteristic(C.RotationSpeed)
       .setProps({ minStep: 100 / 3 })
-      .onGet(() => this.fanSpeedToHomeKit(this.state?.fanSpeed ?? 1))
+      .onGet(() => this.ifOnline(() => this.fanSpeedToHomeKit(this.state?.fanSpeed ?? 1)))
       .onSet(this.guardCommand('fan speed', v => this.handleRotationSpeedSet(v)));
 
     this.airQuality = accessory.getService(S.AirQualitySensor)
       ?? accessory.addService(S.AirQualitySensor);
     this.setServiceName(this.airQuality, 'Air Quality');
     this.airQuality.getCharacteristic(C.AirQuality)
-      .onGet(() => this.state?.airQuality ?? 0);
+      .onGet(() => this.ifOnline(() => this.state?.airQuality ?? 0));
 
     // Per-model PM gating. The AirQualitySensor service template includes
     // PM2_5Density and PM10Density as optional characteristics — once we've
@@ -190,7 +182,7 @@ export class AirPurifierAccessory {
         ?? accessory.addService(S.Switch, preset.display, preset.subtype);
       this.setServiceName(svc, preset.display);
       svc.getCharacteristic(C.On)
-        .onGet(() => this.state?.mode === preset.apiMode)
+        .onGet(() => this.ifOnline(() => this.state?.mode === preset.apiMode))
         .onSet(this.guardCommand(`${preset.display} preset`, v => this.handlePresetSet(preset, v)));
       this.presetServices.set(preset.key, svc);
     }
@@ -207,7 +199,7 @@ export class AirPurifierAccessory {
         ?? accessory.addService(S.Switch, 'Display Light', LIGHT_SUBTYPE);
       this.setServiceName(this.lightService, 'Display Light');
       this.lightService.getCharacteristic(C.On)
-        .onGet(() => this.state?.lightOn ?? false)
+        .onGet(() => this.ifOnline(() => this.state?.lightOn ?? false))
         .onSet(this.guardCommand('Display Light', v => this.handleLightSet(v)));
     } else {
       // Remove a previously-registered service — user disabled it, or the
@@ -444,7 +436,9 @@ export class AirPurifierAccessory {
     this.refreshing = true;
     try {
       const epochAtFetch = this.commandEpoch;
-      const snapshot = await this.platform.client.getDeviceState(this.device);
+      const snapshot = await this.platform.client.getDeviceState(this.device, {
+        withSensors: this.pmCaps.pm10 || this.pmCaps.pm25,
+      });
       // Coway responded — the outage (if any) is over, whether or not we
       // adopt this particular snapshot below.
       if (this.consecutivePollFailures >= POLL_FAILURE_WARN_THRESHOLD) {
@@ -463,7 +457,22 @@ export class AirPurifierAccessory {
         );
         return;
       }
-      this.state = snapshot;
+      if (!snapshot.online) {
+        if (this.online) {
+          this.online = false;
+          this.platform.log.info(
+            `${this.device.name}: Coway reports the purifier offline; Apple Home shows No Response until it reconnects.`,
+          );
+          this.setLiveCharacteristicsError();
+        }
+        return;
+      }
+      if (!this.online) {
+        this.online = true;
+        this.platform.log.info(`${this.device.name}: the purifier is back online.`);
+        this.clearLiveCharacteristicsError();
+      }
+      this.state = snapshot.state;
       this.pushUpdates();
     } finally {
       this.refreshing = false;
@@ -516,23 +525,6 @@ export class AirPurifierAccessory {
     }
 
     this.lightService?.updateCharacteristic(C.On, this.state.lightOn);
-
-    this.pushFirmwareRevision(this.state.mcuVersion);
-  }
-
-  /**
-   * Update the AccessoryInformation FirmwareRevision when Coway returns a
-   * dotted-numeric MCU version. Skipped silently if the value doesn't match
-   * HAP's required format, since pushing a non-conforming string would only
-   * earn a warning and a revert to the default.
-   */
-  private pushFirmwareRevision(mcuVersion: string | undefined): void {
-    if (!mcuVersion || !FIRMWARE_REVISION_RE.test(mcuVersion)) return;
-    if (mcuVersion === this.lastFirmwareRevision) return;
-    this.accessoryInfo.updateCharacteristic(
-      this.platform.Characteristic.FirmwareRevision, mcuVersion,
-    );
-    this.lastFirmwareRevision = mcuVersion;
   }
 
   private clearAllPresets(): void {
@@ -550,6 +542,54 @@ export class AirPurifierAccessory {
    * escaping a set handler makes HAP log it as an unhandled error with a full
    * stack trace.
    */
+  /** Read handler wrapper: while offline, reads fail and Apple Home shows No Response. */
+  private ifOnline<T extends CharacteristicValue>(read: () => T): T {
+    if (!this.online) {
+      const { HapStatusError, HAPStatus } = this.platform.api.hap;
+      throw new HapStatusError(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+    }
+    return read();
+  }
+
+  /**
+   * Every value characteristic this accessory reports, skipping the names.
+   * Read from the services as they are, so an optional characteristic this
+   * model doesn't expose (PM10 on the 400S) is never added back.
+   */
+  private liveCharacteristics(): Characteristic[] {
+    const C = this.platform.Characteristic;
+    const nameUuids = new Set([C.Name.UUID, C.ConfiguredName.UUID]);
+    const services = [
+      this.purifier, this.airQuality, this.preFilter, this.max2Filter,
+      ...this.presetServices.values(),
+      ...(this.lightService ? [this.lightService] : []),
+    ];
+    return services.flatMap(svc => svc.characteristics.filter(c => !nameUuids.has(c.UUID)));
+  }
+
+  /**
+   * Mark every value as failed so Apple Home shows No Response. Reads of
+   * characteristics with an onGet handler fail through ifOnline; the others
+   * keep this error until a real value replaces it.
+   */
+  private setLiveCharacteristicsError(): void {
+    const { HapStatusError, HAPStatus } = this.platform.api.hap;
+    for (const c of this.liveCharacteristics()) {
+      c.updateValue(new HapStatusError(HAPStatus.SERVICE_COMMUNICATION_FAILURE));
+    }
+  }
+
+  /**
+   * Clear the offline error, restoring each characteristic's last value.
+   * pushUpdates skips values Coway didn't return (filter life, PM), and those
+   * would otherwise stay failed.
+   */
+  private clearLiveCharacteristicsError(): void {
+    for (const c of this.liveCharacteristics()) {
+      if (c.statusCode !== 0) c.updateValue(c.value);
+    }
+  }
+
   private guardCommand(
     label: string,
     handler: (value: CharacteristicValue) => Promise<void>,

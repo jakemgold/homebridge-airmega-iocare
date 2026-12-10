@@ -35,8 +35,9 @@ Each registered purifier appears as a single tile with these controls:
 - **Auto / Manual** mode picker — Apple Home renders this as **Off / Manual / Auto**, where Off powers the unit down
 - **Preset switches** as sub-tiles. Which presets appear depends on the model ([see below](#controls-by-model)). Turning a preset on activates it; turning it off returns the unit to **Auto**
 - **Display Light** on/off (the LED panel on the front of the unit)
-- **Air quality** sub-tile reporting Coway's 1–4 grade, plus particulate density (PM2.5 / PM10 — [varies by model](#controls-by-model))
+- **Air quality** sub-tile reporting the purifier's own 1–4 grade, the same one that drives its indicator light, plus particulate density on some models ([varies by model](#controls-by-model))
 - **Filter alerts** for both the Pre-filter and the Max2 (HEPA) filter
+- **No Response** while the purifier is offline (unplugged or off Wi-Fi), instead of stale values
 
 State refreshes on a configurable polling interval (default 60s). HomeKit reflects out-of-band changes made via the unit itself or the IoCare+ app.
 
@@ -67,13 +68,15 @@ If you have one of the untested models, please open an issue with the result.
 
 Coway exposes different presets and sensors per model, so the plugin only registers the controls each model actually supports. (Registering a switch that does nothing is worse than not showing it.)
 
-| Model   | Preset switch(es) | Particulate sensor |
-|---------|-------------------|--------------------|
-| 400S    | Sleep             | PM10               |
-| 300S    | Sleep             | PM10               |
-| MightyS | Eco               | PM10               |
-| 250S    | Sleep, Smart      | PM2.5 + PM10       |
-| IconS   | Sleep             | PM2.5              |
+| Model   | Preset switch(es) | Particulate density |
+|---------|-------------------|---------------------|
+| 400S    | Sleep             | None (grade only)   |
+| 300S    | Sleep             | None (grade only)   |
+| MightyS | Eco               | None (grade only)   |
+| 250S    | Sleep, Smart      | PM2.5 + PM10        |
+| IconS   | Sleep             | PM2.5               |
+
+On the 400S, 300S, and MightyS, the particulate sensor reports relative values, not µg/m³, as Coway confirmed. So on those models the plugin shows only the air quality grade, as the IoCare+ app does.
 
 On the 400S and 300S, "Smart" and "Eco" are **not** switches — they're firmware-driven sub-states the unit enters automatically while in **Auto**, so there's nothing for the user to toggle. The plugin reports them as Auto, matching the unit and the IoCare+ app. Only the 400S row is verified live; the others follow Coway's per-model documentation and the upstream `cowayaio` / home-assistant-iocare references.
 
@@ -157,7 +160,7 @@ The Homebridge UI Settings form drives this for you, but the underlying `config.
 | `username`           | —       | IoCare+ login (email or phone number). Required. |
 | `password`           | —       | IoCare+ password. Required. |
 | `skipPasswordChange` | `true`  | Coway asks for a new password every 60 days. With this on, the plugin defers the request and continues working. With it off, login fails until you change the password in the IoCare+ app and update it here. |
-| `pollingInterval`    | `60`    | Seconds between state polls. Minimum 30. |
+| `pollingInterval`    | `60`    | Seconds between state polls. Minimum 60, because Coway allows at most one read per purifier per minute. |
 | `exposeLight`        | `true`  | Whether to expose the front-panel LED as a HomeKit switch. |
 
 ## Strongly recommended: enable child-bridge mode
@@ -167,7 +170,7 @@ Once the plugin is installed, go to **Bridge Settings** on the plugin tile and t
 ## Known limitations
 
 - **Filter percentages aren't visible in Apple's stock Home app.** HomeKit defines filter-life and filter-change indicators, but the Home app's UI only renders a yellow "needs attention" badge when life drops below the threshold (we set 10%) — it doesn't show numeric percentages anywhere. For visible filter % you can use a third-party HomeKit client like [Eve](https://www.evehome.com/en/eve-app) or Controller for HomeKit, or check the IoCare+ app. Both filters are exposed and both will trigger the "Replace Filter" prompt when due.
-- **Polling, not push.** Coway's API has no push mechanism, so changes you make via the unit itself or the IoCare+ app will take up to one polling cycle to reflect in HomeKit. The default 60s is a reasonable balance; setting it below 30s risks rate-limiting from Coway.
+- **Polling, not push.** Coway's API has no push mechanism, so changes you make via the unit itself or the IoCare+ app will take up to one polling cycle to reflect in HomeKit. The default and minimum is 60 seconds, because Coway asks integrations not to read a purifier more than once a minute.
 - **No timer support.** The IoCare+ app's "off timer" feature isn't exposed in v1. HomeKit has no clean primitive for arbitrary-duration timers, and we recommend using HomeKit Automations instead.
 - **Display Light requires the unit to be powered on.** Per Coway's behavior, sending a light command while the purifier is off is a no-op. The plugin guards against it.
 - **Korean error strings.** Coway's API uses Korean error messages internally even on US-region accounts. The plugin translates the relevant ones (rate-limit, password expiration); other errors are surfaced verbatim and may look surprising.
@@ -226,8 +229,9 @@ If this plugin is useful to you, please consider starring those projects too.
 Open an issue at [github.com/jakemgold/homebridge-airmega-iocare/issues](https://github.com/jakemgold/homebridge-airmega-iocare/issues). When reporting a problem, please include:
 
 1. The exact model and firmware of your purifier (visible in the IoCare+ app).
-2. A snippet of the Homebridge logs showing the issue.
-3. Whether the IoCare+ app itself works at the time the plugin doesn't.
+2. The plugin version. Apple Home shows it as the purifier's Firmware in the accessory details.
+3. A snippet of the Homebridge logs showing the issue.
+4. Whether the IoCare+ app itself works at the time the plugin doesn't.
 
 ## Disclaimer
 

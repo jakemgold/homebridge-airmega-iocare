@@ -4,6 +4,20 @@ All notable changes to `homebridge-airmega-iocare` are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- Apple Home shows No Response while the purifier is offline, for example when it's unplugged or off Wi-Fi. The plugin used to keep showing the last known state, which looked current. It now checks the purifier's connection the same way Coway's app does.
+- The Airmega MightyS Bluetooth version (`AP-1519P`) is now recognized, so it gets the MightyS controls instead of a reduced fallback set.
+
+### Changed
+- The plugin reads purifier status from Coway's status API instead of its 470 KB web page. Each update downloads far less data, and Coway redesigning the web page can no longer break status updates. Filter life now comes from the address in Coway's integration guide.
+- The polling interval minimum is now 60 seconds, because Coway asks integrations never to read a purifier more than once a minute. A configured value below 60 now uses 60 and logs a warning.
+- The Firmware field in Apple Home's accessory details now shows the plugin version, for example 1.2.0. Coway's API no longer reports the purifier's firmware, so the field showed 0.0. The plugin version is useful when you report a problem.
+
+### Fixed
+- The Airmega 400S, 300S, and MightyS no longer show a PM10 density. Coway confirmed that these models' particulate sensors report relative values, not µg/m³, so the number in Apple Home was misleading. The air quality level still comes from the purifier's own grade, the same one that drives its indicator light. The 250S and IconS report real concentrations and keep their PM readings.
+
 ## [1.1.2] — 2026-12-04
 
 A maintenance release with a security fix. No configuration changes are needed.
