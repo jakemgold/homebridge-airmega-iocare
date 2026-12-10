@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.AirPurifierAccessory = void 0;
+const settings_1 = require("../settings");
 const endpoints_1 = require("../api/endpoints");
 const deviceCodes_1 = require("./deviceCodes");
 const PRESETS = [
@@ -9,12 +10,11 @@ const PRESETS = [
     { key: 'smart', subtype: 'preset-smart', display: 'Smart', modeValue: endpoints_1.ModeValue.RAPID, apiMode: 'rapid' },
 ];
 const LIGHT_SUBTYPE = 'led';
-// HAP requires FirmwareRevision to be a dotted numeric string (e.g. '1.0.6').
-// Anything that doesn't match raises a "not a valid value" warning and the
-// characteristic falls back to its default.
-const FIRMWARE_REVISION_RE = /^\d+(\.\d+){0,2}$/;
-// Coway's API doesn't report the purifier's firmware version.
-const FIRMWARE_REVISION_FALLBACK = '0.0.0';
+// Coway's API doesn't report the purifier's firmware version, so Apple Home's
+// Firmware field shows the plugin version instead. That tells a user which
+// release they run when they report a problem. HAP requires a dotted numeric
+// string (e.g. '1.2.0'), so a prerelease suffix like '-beta.1' is dropped.
+const FIRMWARE_REVISION = settings_1.PLUGIN_VERSION.match(/^\d+(\.\d+){0,2}/)?.[0] ?? '0.0.0';
 // Coalesce rapid-fire characteristic writes (Apple Home spams them when the
 // user drags a slider) and only fire the latest value once the user pauses.
 // 250ms is short enough that the user perceives the action as immediate but
@@ -92,13 +92,8 @@ class AirPurifierAccessory {
         this.accessoryInfo
             .setCharacteristic(C.Manufacturer, 'Coway')
             .setCharacteristic(C.Model, this.device.productModel ?? this.device.model)
-            .setCharacteristic(C.SerialNumber, this.device.serial ?? this.device.deviceId);
-        // Keep a valid firmware version restored from the accessory cache (older
-        // releases read one from Coway's status page); otherwise use the fallback.
-        const cachedFw = this.accessoryInfo.getCharacteristic(C.FirmwareRevision).value;
-        if (typeof cachedFw !== 'string' || !FIRMWARE_REVISION_RE.test(cachedFw)) {
-            this.accessoryInfo.setCharacteristic(C.FirmwareRevision, FIRMWARE_REVISION_FALLBACK);
-        }
+            .setCharacteristic(C.SerialNumber, this.device.serial ?? this.device.deviceId)
+            .setCharacteristic(C.FirmwareRevision, FIRMWARE_REVISION);
         this.purifier = accessory.getService(S.AirPurifier) ?? accessory.addService(S.AirPurifier);
         this.setServiceName(this.purifier, this.device.name);
         // Mark the AirPurifier as the primary service so Apple Home shows the

@@ -229,8 +229,9 @@ If this plugin is useful to you, please consider starring those projects too.
 Open an issue at [github.com/jakemgold/homebridge-airmega-iocare/issues](https://github.com/jakemgold/homebridge-airmega-iocare/issues). When reporting a problem, please include:
 
 1. The exact model and firmware of your purifier (visible in the IoCare+ app).
-2. A snippet of the Homebridge logs showing the issue.
-3. Whether the IoCare+ app itself works at the time the plugin doesn't.
+2. The plugin version. Apple Home shows it as the purifier's Firmware in the accessory details.
+3. A snippet of the Homebridge logs showing the issue.
+4. Whether the IoCare+ app itself works at the time the plugin doesn't.
 
 ## Disclaimer
 
