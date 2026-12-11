@@ -14,6 +14,7 @@ export declare class CowayClient {
     private readonly suppliesCache;
     private rateLimitedUntil;
     private readonly connectionRefused;
+    private readonly lastConnection;
     private readonly sensorsRefused;
     private readonly sensorsFailing;
     constructor(opts: CowayClientOptions);
@@ -63,12 +64,15 @@ export declare class CowayClient {
      * keeps its last known PM values, and the grade from /status still updates.
      */
     private fetchSensors;
+    /** Warn on the first sensor failure in a row; later ones go to debug. */
+    private noteSensorFailure;
     /**
      * Supplies (filter life), served from a per-device cache with a 30-minute
      * TTL — see SUPPLIES_TTL_MS. Polls between refreshes reuse the cached
      * entries; /status still runs every poll for live state.
      */
     private getSupplies;
+    /** Null on a network failure, which shouldn't fail the whole poll. */
     private fetchSupplies;
     private mapDevice;
     private fetchCountryCode;

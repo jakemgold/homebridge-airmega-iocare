@@ -18,4 +18,4 @@ export declare function baseRequestConfig(): AxiosRequestConfig;
  * exception. If every attempt failed at the network level, the last error is
  * rethrown after the backoff is exhausted.
  */
-export declare function withRetry<T = unknown>(attempt: () => Promise<AxiosResponse<T>>, log: Logger, context: string): Promise<AxiosResponse<T>>;
+export declare function withRetry<T = unknown>(attempt: () => Promise<AxiosResponse<T>>, log: Logger, context: string, maxAttempts?: number): Promise<AxiosResponse<T>>;

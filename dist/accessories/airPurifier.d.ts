@@ -5,7 +5,7 @@ export declare class AirPurifierAccessory {
     private readonly accessory;
     private readonly pollingInterval;
     private readonly device;
-    private readonly pmCaps;
+    private pmCaps;
     private readonly presetCaps;
     private readonly purifier;
     private readonly airQuality;
@@ -50,12 +50,6 @@ export declare class AirPurifierAccessory {
     private refresh;
     private pushUpdates;
     private clearAllPresets;
-    /**
-     * Wrap a characteristic set handler so a failed command logs one line and
-     * fails the write with HAP's communication-failure status. A plain error
-     * escaping a set handler makes HAP log it as an unhandled error with a full
-     * stack trace.
-     */
     /** Read handler wrapper: while offline, reads fail and Apple Home shows No Response. */
     private ifOnline;
     /**
@@ -76,6 +70,13 @@ export declare class AirPurifierAccessory {
      * would otherwise stay failed.
      */
     private clearLiveCharacteristicsError;
+    /**
+     * Wrap a characteristic set handler so a failed command logs one line and
+     * fails the write with HAP's communication-failure status. A plain error
+     * escaping a set handler makes HAP log it as an unhandled error with a full
+     * stack trace. While the purifier is offline, writes fail before anything
+     * changes: an automation or Siri can still send them.
+     */
     private guardCommand;
     /**
      * Set both `Name` (the static, often hidden identifier) and `ConfiguredName`

@@ -51,17 +51,33 @@ class AirmegaPlatform {
         // the default — otherwise NaN * 1000 = NaN, and setInterval(fn, NaN)
         // coerces to ~1ms and hammers Coway.
         const rawPoll = Number(config?.pollingInterval);
-        const pollSeconds = Number.isFinite(rawPoll) ? Math.max(settings_1.MIN_POLL_SECONDS, rawPoll) : settings_1.DEFAULT_POLL_SECONDS;
+        const pollSeconds = Number.isFinite(rawPoll)
+            ? Math.min(settings_1.MAX_POLL_SECONDS, Math.max(settings_1.MIN_POLL_SECONDS, rawPoll))
+            : settings_1.DEFAULT_POLL_SECONDS;
         if (Number.isFinite(rawPoll) && rawPoll < settings_1.MIN_POLL_SECONDS) {
             this.log.warn(`pollingInterval ${rawPoll} is below Coway's limit of one poll per minute; using ${settings_1.MIN_POLL_SECONDS} seconds.`);
+        }
+        else if (Number.isFinite(rawPoll) && rawPoll > settings_1.MAX_POLL_SECONDS) {
+            this.log.warn(`pollingInterval ${rawPoll} is above the maximum; using ${settings_1.MAX_POLL_SECONDS} seconds.`);
         }
         this.pollingInterval = pollSeconds * 1000;
         this.discoveryRetryMs = this.pollingInterval;
         this.sessionStore = new sessionStore_1.SessionStore(path_1.default.join(api.user.storagePath(), settings_1.PLUGIN_NAME));
         // A linked Coway account wins over a saved password. The password login
         // stays as a fallback until Coway retires it.
+        let linked = false;
+        if ((0, deviceFlow_1.deviceFlowAvailable)()) {
+            try {
+                linked = this.sessionStore.hasSession();
+            }
+            catch (err) {
+                // Don't let an unreadable session file stop Homebridge from starting.
+                this.log.warn(`Could not read the Coway sign-in file: ${err instanceof Error ? err.message : String(err)}. ` +
+                    'Using the password login if one is configured.');
+            }
+        }
         let auth;
-        if ((0, deviceFlow_1.deviceFlowAvailable)() && this.sessionStore.hasSession()) {
+        if (linked) {
             auth = new deviceFlow_1.DeviceFlowAuth(this.sessionStore, this.log);
         }
         else if (config?.username && config?.password) {
@@ -118,14 +134,20 @@ class AirmegaPlatform {
             let interval = code.interval;
             while (Date.now() < deadline) {
                 await new Promise(resolve => setTimeout(resolve, interval * 1000));
+                if (Date.now() >= deadline)
+                    break;
                 let result;
                 try {
                     result = await (0, deviceFlow_1.pollForTokens)(endpoints, code.deviceCode, interval);
                 }
                 catch (err) {
-                    if (err instanceof auth_1.RateLimitedError)
+                    // Coway rejected the request itself (a bad client_id, for example):
+                    // asking again until the code expires can't help.
+                    if (err instanceof auth_1.RateLimitedError || err instanceof auth_1.AuthError)
                         throw err;
-                    // A dropped connection or a Coway hiccup: the next poll is the retry.
+                    // A dropped connection or a Coway hiccup: back off, then the next
+                    // poll is the retry (RFC 8628 section 3.5).
+                    interval = Math.min(interval * 2, deviceFlow_1.MAX_LINK_POLL_INTERVAL_S);
                     this.log.debug(`Coway sign-in check failed: ${err instanceof Error ? err.message : String(err)}`);
                     continue;
                 }
@@ -146,7 +168,8 @@ class AirmegaPlatform {
             this.log.error('The Coway sign-in code expired. Restart Homebridge for a new code, or link from the plugin settings.');
         }
         catch (err) {
-            this.log.error(`Coway sign-in could not start: ${err instanceof Error ? err.message : String(err)}`);
+            this.log.error(`Coway sign-in failed: ${err instanceof Error ? err.message : String(err)}. ` +
+                'Restart Homebridge to try again, or link from the plugin settings.');
         }
     }
     /**

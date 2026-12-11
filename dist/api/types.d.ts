@@ -24,6 +24,7 @@ export interface DeviceState {
 export type DeviceSnapshot = {
     online: true;
     state: DeviceState;
+    particulateRefused: boolean;
 } | {
     online: false;
 };

@@ -43,6 +43,9 @@ export type PollResult =
 // otherwise.
 const MIN_POLL_INTERVAL_S = 5;
 const SLOW_DOWN_STEP_S = 5;
+// Ceiling for the approval-check interval when a check fails to connect and
+// the caller backs off (RFC 8628 section 3.5).
+export const MAX_LINK_POLL_INTERVAL_S = 60;
 const DEFAULT_CODE_LIFETIME_S = 600;
 const DEFAULT_ACCESS_LIFETIME_S = 3600;
 
@@ -251,16 +254,41 @@ export class DeviceFlowAuth implements AuthProvider {
     return this.refresh(session.refreshToken);
   }
 
+  /**
+   * The settings page can unlink or relink the account while Homebridge runs,
+   * so the session file decides which refresh token is current, not the
+   * caller's copy. A refresh only saves or clears tokens while the file still
+   * holds the token it started with. Otherwise a stale refresh could restore
+   * an unlinked account or erase a newly linked one, and a dead token would be
+   * sent to Coway again on every poll.
+   */
   async refresh(refreshToken: string): Promise<AuthTokens> {
+    const stored = this.store.load();
+    if (!stored.refreshToken) {
+      throw new ReauthorizationRequiredError(REAUTHORIZE_MESSAGE);
+    }
+    if (stored.refreshToken !== refreshToken) {
+      // Relinked since the caller read its tokens: use the new session.
+      return this.login();
+    }
     const endpoints = await getEndpoints(this.log);
+    let tokens: AuthTokens;
     try {
-      const tokens = await refreshSessionTokens(endpoints, refreshToken, this.log);
-      this.store.saveTokens(tokens);
-      return tokens;
+      tokens = await refreshSessionTokens(endpoints, refreshToken, this.log);
     } catch (err) {
-      if (err instanceof ReauthorizationRequiredError) this.store.clearTokens();
+      if (err instanceof ReauthorizationRequiredError && this.store.load().refreshToken === refreshToken) {
+        this.store.clearTokens();
+      }
       throw err;
     }
+    const latest = this.store.load();
+    if (latest.refreshToken !== refreshToken) {
+      // Unlinked or relinked while this refresh ran: drop its result.
+      if (!latest.refreshToken) throw new ReauthorizationRequiredError(REAUTHORIZE_MESSAGE);
+      return this.login();
+    }
+    this.store.saveTokens(tokens);
+    return tokens;
   }
 }
 
@@ -274,6 +302,9 @@ function postForm(url: string, fields: Record<string, string>): Promise<AxiosRes
       'user-agent': Header.USER_AGENT,
     },
     ...baseRequestConfig(),
+    // These bodies carry device codes and refresh tokens. A 307 or 308 would
+    // resend them to wherever it points, so a redirect fails the call instead.
+    maxRedirects: 0,
   });
 }
 

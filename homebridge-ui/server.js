@@ -10,10 +10,11 @@ const { HomebridgePluginUiServer, RequestError } = require('@homebridge/plugin-u
 const qrcode = require('qrcode-generator');
 
 const { PLUGIN_NAME } = require('../dist/settings.js');
-const { RateLimitedError } = require('../dist/api/auth.js');
+const { AuthError, RateLimitedError } = require('../dist/api/auth.js');
 const { SessionStore } = require('../dist/api/sessionStore.js');
 const {
-  deviceFlowAvailable, getEndpoints, pollForTokens, requestDeviceAuthorization, revokeRefreshToken,
+  MAX_LINK_POLL_INTERVAL_S, deviceFlowAvailable, getEndpoints, pollForTokens, requestDeviceAuthorization,
+  revokeRefreshToken,
 } = require('../dist/api/deviceFlow.js');
 
 // The settings server has no Homebridge logger; send the shared code's log
@@ -89,24 +90,39 @@ class AirmegaUiServer extends HomebridgePluginUiServer {
       this.pending = null;
       return { status: 'expired' };
     }
-    // The page asks on a timer; never call Coway faster than its interval.
-    if (Date.now() < pending.nextPollAt) {
+    // The page asks on a timer, and two open pages could ask at once. Never
+    // call Coway faster than its interval, and only one check at a time.
+    if (pending.inFlight || Date.now() < pending.nextPollAt) {
       return { status: 'pending', interval: pending.interval };
     }
 
+    pending.inFlight = true;
     let result;
     try {
       result = await pollForTokens(pending.endpoints, pending.deviceCode, pending.interval);
     } catch (err) {
-      if (err instanceof RateLimitedError) {
-        this.pending = null;
-        throw new RequestError(messageOf(err), { status: 429 });
+      if (this.pending !== pending) {
+        return { status: 'idle' };
       }
-      // A dropped connection or a Coway hiccup: the next poll is the retry.
+      // Rate limited, or Coway rejected the request itself (a bad client_id,
+      // for example): asking again until the code expires can't help.
+      if (err instanceof RateLimitedError || err instanceof AuthError) {
+        this.pending = null;
+        throw new RequestError(messageOf(err), { status: err instanceof RateLimitedError ? 429 : 502 });
+      }
+      // A dropped connection or a Coway hiccup: back off, then the next poll
+      // is the retry (RFC 8628 section 3.5).
+      pending.interval = Math.min(pending.interval * 2, MAX_LINK_POLL_INTERVAL_S);
       pending.nextPollAt = Date.now() + pending.interval * 1000;
       return { status: 'pending', interval: pending.interval };
+    } finally {
+      pending.inFlight = false;
     }
 
+    // Cancelled, or replaced by a new code, while Coway was answering.
+    if (this.pending !== pending) {
+      return { status: 'idle' };
+    }
     if (result.status === 'pending') {
       pending.interval = result.interval;
       pending.nextPollAt = Date.now() + result.interval * 1000;
@@ -126,16 +142,19 @@ class AirmegaUiServer extends HomebridgePluginUiServer {
 
   async unlink() {
     const session = this.store.load();
+    // Drop the local tokens first, so a refresh the plugin runs meanwhile
+    // can't save them back (the plugin only saves over the token it started
+    // with).
+    this.store.clearTokens();
     if (session.refreshToken && deviceFlowAvailable()) {
       try {
         const endpoints = await getEndpoints(log);
         await revokeRefreshToken(endpoints, session.refreshToken, log);
       } catch (err) {
-        // Best-effort, per Coway's guide: drop the local tokens either way.
+        // Best-effort, per Coway's guide: the local tokens are gone either way.
         log.warn(`Coway sign-in revocation failed: ${messageOf(err)}`);
       }
     }
-    this.store.clearTokens();
     return { linked: false };
   }
 }

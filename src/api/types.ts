@@ -42,7 +42,9 @@ export interface DeviceState {
 }
 
 // One poll's result. Coway reports whether the purifier is connected; an
-// offline purifier has no current state to report.
+// offline purifier has no current state to report. `particulateRefused` is
+// true once Coway has refused this sign-in's particulate readings, so the
+// accessory can drop its PM characteristics instead of showing a false 0.
 export type DeviceSnapshot =
-  | { online: true; state: DeviceState }
+  | { online: true; state: DeviceState; particulateRefused: boolean }
   | { online: false };

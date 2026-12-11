@@ -57,7 +57,7 @@ const PRESET_EXIT_DEBOUNCE_MS = 400;
 
 export class AirPurifierAccessory {
   private readonly device: CowayDevice;
-  private readonly pmCaps: PmCapabilities;
+  private pmCaps: PmCapabilities;
   private readonly presetCaps: PresetCapabilities;
 
   private readonly purifier: Service;
@@ -426,9 +426,9 @@ export class AirPurifierAccessory {
       this.platform.log.debug(`${this.device.name}: skipping poll while Coway rate-limits the account`);
       return;
     }
-    // Guard against overlapping polls: a slow Coway response (3 round-trips,
-    // up to ~75s with worst-case retries) can outlast the polling interval,
-    // and unguarded setInterval would queue successors on top.
+    // Guard against overlapping polls: a slow Coway response (several
+    // round-trips of up to 15 s each) can outlast the polling interval, and
+    // unguarded setInterval would queue successors on top.
     if (this.refreshing) {
       this.platform.log.debug(`${this.device.name}: skipping poll, prior refresh still in flight`);
       return;
@@ -447,16 +447,8 @@ export class AirPurifierAccessory {
         );
       }
       this.consecutivePollFailures = 0;
-      if (epochAtFetch !== this.commandEpoch) {
-        // A user command was initiated while this poll was in flight, so the
-        // snapshot predates it. Adopting it would overwrite the optimistic
-        // state and flip HomeKit back to pre-command values. Drop it; the
-        // next poll reports the post-command state.
-        this.platform.log.debug(
-          `${this.device.name}: discarding poll snapshot fetched before a command`,
-        );
-        return;
-      }
+      // Connection state is current even when the control state below is
+      // stale, so apply it first.
       if (!snapshot.online) {
         if (this.online) {
           this.online = false;
@@ -471,6 +463,24 @@ export class AirPurifierAccessory {
         this.online = true;
         this.platform.log.info(`${this.device.name}: the purifier is back online.`);
         this.clearLiveCharacteristicsError();
+      }
+      if (snapshot.particulateRefused && (this.pmCaps.pm10 || this.pmCaps.pm25)) {
+        // Without readings, HomeKit would show the characteristics' default
+        // of 0 µg/m³ as if it were measured.
+        this.pmCaps = { pm10: false, pm25: false };
+        const C = this.platform.Characteristic;
+        this.applyPmCharacteristic(C.PM2_5Density, false);
+        this.applyPmCharacteristic(C.PM10Density, false);
+      }
+      if (epochAtFetch !== this.commandEpoch) {
+        // A user command was initiated while this poll was in flight, so the
+        // snapshot predates it. Adopting it would overwrite the optimistic
+        // state and flip HomeKit back to pre-command values. Drop it; the
+        // next poll reports the post-command state.
+        this.platform.log.debug(
+          `${this.device.name}: discarding poll snapshot fetched before a command`,
+        );
+        return;
       }
       this.state = snapshot.state;
       this.pushUpdates();
@@ -536,12 +546,6 @@ export class AirPurifierAccessory {
 
   // --- helpers ---
 
-  /**
-   * Wrap a characteristic set handler so a failed command logs one line and
-   * fails the write with HAP's communication-failure status. A plain error
-   * escaping a set handler makes HAP log it as an unhandled error with a full
-   * stack trace.
-   */
   /** Read handler wrapper: while offline, reads fail and Apple Home shows No Response. */
   private ifOnline<T extends CharacteristicValue>(read: () => T): T {
     if (!this.online) {
@@ -590,11 +594,23 @@ export class AirPurifierAccessory {
     }
   }
 
+  /**
+   * Wrap a characteristic set handler so a failed command logs one line and
+   * fails the write with HAP's communication-failure status. A plain error
+   * escaping a set handler makes HAP log it as an unhandled error with a full
+   * stack trace. While the purifier is offline, writes fail before anything
+   * changes: an automation or Siri can still send them.
+   */
   private guardCommand(
     label: string,
     handler: (value: CharacteristicValue) => Promise<void>,
   ): (value: CharacteristicValue) => Promise<void> {
     return async value => {
+      if (!this.online) {
+        this.platform.log.debug(`${this.device.name}: ${label} command ignored while the purifier is offline`);
+        const { HapStatusError, HAPStatus } = this.platform.api.hap;
+        throw new HapStatusError(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+      }
       try {
         await handler(value);
       } catch (err) {

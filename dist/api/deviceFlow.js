@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.DeviceFlowAuth = exports.REAUTHORIZE_MESSAGE = exports.ReauthorizationRequiredError = void 0;
+exports.DeviceFlowAuth = exports.REAUTHORIZE_MESSAGE = exports.MAX_LINK_POLL_INTERVAL_S = exports.ReauthorizationRequiredError = void 0;
 exports.deviceFlowAvailable = deviceFlowAvailable;
 exports.getEndpoints = getEndpoints;
 exports.requestDeviceAuthorization = requestDeviceAuthorization;
@@ -29,6 +29,9 @@ exports.ReauthorizationRequiredError = ReauthorizationRequiredError;
 // otherwise.
 const MIN_POLL_INTERVAL_S = 5;
 const SLOW_DOWN_STEP_S = 5;
+// Ceiling for the approval-check interval when a check fails to connect and
+// the caller backs off (RFC 8628 section 3.5).
+exports.MAX_LINK_POLL_INTERVAL_S = 60;
 const DEFAULT_CODE_LIFETIME_S = 600;
 const DEFAULT_ACCESS_LIFETIME_S = 3600;
 // Refresh a stored access token when it has under this long to live, matching
@@ -199,18 +202,43 @@ class DeviceFlowAuth {
         }
         return this.refresh(session.refreshToken);
     }
+    /**
+     * The settings page can unlink or relink the account while Homebridge runs,
+     * so the session file decides which refresh token is current, not the
+     * caller's copy. A refresh only saves or clears tokens while the file still
+     * holds the token it started with. Otherwise a stale refresh could restore
+     * an unlinked account or erase a newly linked one, and a dead token would be
+     * sent to Coway again on every poll.
+     */
     async refresh(refreshToken) {
+        const stored = this.store.load();
+        if (!stored.refreshToken) {
+            throw new ReauthorizationRequiredError(exports.REAUTHORIZE_MESSAGE);
+        }
+        if (stored.refreshToken !== refreshToken) {
+            // Relinked since the caller read its tokens: use the new session.
+            return this.login();
+        }
         const endpoints = await getEndpoints(this.log);
+        let tokens;
         try {
-            const tokens = await refreshSessionTokens(endpoints, refreshToken, this.log);
-            this.store.saveTokens(tokens);
-            return tokens;
+            tokens = await refreshSessionTokens(endpoints, refreshToken, this.log);
         }
         catch (err) {
-            if (err instanceof ReauthorizationRequiredError)
+            if (err instanceof ReauthorizationRequiredError && this.store.load().refreshToken === refreshToken) {
                 this.store.clearTokens();
+            }
             throw err;
         }
+        const latest = this.store.load();
+        if (latest.refreshToken !== refreshToken) {
+            // Unlinked or relinked while this refresh ran: drop its result.
+            if (!latest.refreshToken)
+                throw new ReauthorizationRequiredError(exports.REAUTHORIZE_MESSAGE);
+            return this.login();
+        }
+        this.store.saveTokens(tokens);
+        return tokens;
     }
 }
 exports.DeviceFlowAuth = DeviceFlowAuth;
@@ -223,6 +251,9 @@ function postForm(url, fields) {
             'user-agent': endpoints_1.Header.USER_AGENT,
         },
         ...(0, http_1.baseRequestConfig)(),
+        // These bodies carry device codes and refresh tokens. A 307 or 308 would
+        // resend them to wherever it points, so a redirect fails the call instead.
+        maxRedirects: 0,
     });
 }
 // `any` because the token response is Coway's JSON, checked field by field below.

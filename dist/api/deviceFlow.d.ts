@@ -32,6 +32,7 @@ export type PollResult = {
 } | {
     status: 'expired';
 };
+export declare const MAX_LINK_POLL_INTERVAL_S = 60;
 export declare const REAUTHORIZE_MESSAGE = "Coway sign-in has expired. Open the plugin settings in the Homebridge UI and link your Coway account again.";
 /** True once Coway has issued this plugin's client_id. */
 export declare function deviceFlowAvailable(): boolean;
@@ -69,5 +70,13 @@ export declare class DeviceFlowAuth implements AuthProvider {
     readonly canReLogin = false;
     constructor(store: SessionStore, log: Logger);
     login(): Promise<AuthTokens>;
+    /**
+     * The settings page can unlink or relink the account while Homebridge runs,
+     * so the session file decides which refresh token is current, not the
+     * caller's copy. A refresh only saves or clears tokens while the file still
+     * holds the token it started with. Otherwise a stale refresh could restore
+     * an unlinked account or erase a newly linked one, and a dead token would be
+     * sent to Coway again on every poll.
+     */
     refresh(refreshToken: string): Promise<AuthTokens>;
 }

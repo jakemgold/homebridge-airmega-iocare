@@ -27,7 +27,9 @@ export declare const LIGHT_SWITCH_UNKNOWN = false;
  * MightyS (AP-1512HHS, AP-1519P). Showing those as densities would mislead,
  * and the IoCare app doesn't show them either, so those rows expose nothing;
  * their air quality grade still comes from /status. Coway says every other
- * model's /sensor reports real concentrations.
+ * model's /sensor reports real concentrations. Coway also confirmed that the
+ * 300S has one model code, AP-1515G; an AP-1521E row copied from another
+ * integration was removed because no such model exists.
  *
  * Unverified rows come from HA's documentation. If your purifier is listed
  * here but the productModel string doesn't match what Coway returns for it,

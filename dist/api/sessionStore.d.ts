@@ -25,9 +25,17 @@ export declare class SessionStore {
     private readonly file;
     constructor(dir: string);
     load(): StoredSession;
+    /** Read-only: never creates or rewrites the file. */
     hasSession(): boolean;
     deviceId(): string;
     saveTokens(tokens: AuthTokens, linked?: boolean): void;
     clearTokens(): void;
+    /**
+     * The stored session, or undefined when there is none yet. A file that
+     * isn't valid JSON or isn't a session holds nothing usable, so it counts as
+     * none. Any other read failure (permissions, for example) throws: replacing
+     * a file we can't read could destroy a working sign-in.
+     */
+    private read;
     private write;
 }

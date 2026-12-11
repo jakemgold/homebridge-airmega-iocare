@@ -23,21 +23,16 @@ class SessionStore {
         this.file = path_1.default.join(dir, SESSION_FILE);
     }
     load() {
-        try {
-            const parsed = JSON.parse(fs_1.default.readFileSync(this.file, 'utf8'));
-            if (parsed && parsed.version === 1 && typeof parsed.deviceId === 'string') {
-                return parsed;
-            }
-        }
-        catch {
-            // Missing or unreadable: start a fresh session record below.
-        }
+        const existing = this.read();
+        if (existing)
+            return existing;
         const fresh = { version: 1, deviceId: (0, crypto_1.randomUUID)() };
         this.write(fresh);
         return fresh;
     }
+    /** Read-only: never creates or rewrites the file. */
     hasSession() {
-        return !!this.load().refreshToken;
+        return !!this.read()?.refreshToken;
     }
     deviceId() {
         return this.load().deviceId;
@@ -55,6 +50,33 @@ class SessionStore {
     clearTokens() {
         const { deviceId } = this.load();
         this.write({ version: 1, deviceId });
+    }
+    /**
+     * The stored session, or undefined when there is none yet. A file that
+     * isn't valid JSON or isn't a session holds nothing usable, so it counts as
+     * none. Any other read failure (permissions, for example) throws: replacing
+     * a file we can't read could destroy a working sign-in.
+     */
+    read() {
+        let text;
+        try {
+            text = fs_1.default.readFileSync(this.file, 'utf8');
+        }
+        catch (err) {
+            if (err.code === 'ENOENT')
+                return undefined;
+            throw err;
+        }
+        try {
+            const parsed = JSON.parse(text);
+            if (parsed && parsed.version === 1 && typeof parsed.deviceId === 'string') {
+                return parsed;
+            }
+        }
+        catch {
+            // Not JSON: treated as no session below.
+        }
+        return undefined;
     }
     write(session) {
         fs_1.default.mkdirSync(this.dir, { recursive: true, mode: 0o700 });

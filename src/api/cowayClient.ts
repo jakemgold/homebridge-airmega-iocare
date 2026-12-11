@@ -48,6 +48,12 @@ const REFRESH_LEAD_MS = 5 * 60 * 1000;
 // per-poll hammering.
 const SUPPLIES_TTL_MS = 30 * 60 * 1000;
 
+// One try per purifier read: Coway asks integrations never to read a purifier
+// more than once a minute, so a failed read waits for the next poll instead
+// of retrying within seconds. Sign-in, discovery, and commands keep the
+// retries in http.ts.
+const POLL_READ_ATTEMPTS = 1;
+
 export class CowayClient {
   private tokens?: AuthTokens;
   private countryCode?: string;
@@ -62,6 +68,9 @@ export class CowayClient {
   // Purifiers whose /connection reads Coway refused even with a fresh token.
   // They're treated as always online, as before the plugin checked.
   private readonly connectionRefused = new Set<string>();
+  // Each purifier's last confirmed /connection answer, kept for a response
+  // that can't be read.
+  private readonly lastConnection = new Map<string, boolean>();
   // Purifiers whose /sensor reads Coway refused. Coway lets some sign-ins
   // read /status but not /sensor, so stop asking until the next restart.
   private readonly sensorsRefused = new Set<string>();
@@ -148,7 +157,11 @@ export class CowayClient {
       // 401 refresh, so a 401 from /sensor means Coway refuses it for this
       // sign-in, not that the token expired.
       const sensors = opts.withSensors ? await this.fetchSensors(device) : {};
-      return { online: true, state: assembleDeviceState(status, sensors, supplies, this.opts.log) };
+      return {
+        online: true,
+        state: assembleDeviceState(status, sensors, supplies, this.opts.log),
+        particulateRefused: this.sensorsRefused.has(device.deviceId),
+      };
     });
   }
 
@@ -233,6 +246,7 @@ export class CowayClient {
       }),
       this.opts.log,
       context,
+      POLL_READ_ATTEMPTS,
     );
     let resp = await doFetch();
     if (resp.status === 401) {
@@ -250,17 +264,23 @@ export class CowayClient {
     this.assertResponseOk(resp, context);
     const connected = resp.data?.data?.isConnection;
     if (typeof connected !== 'boolean') {
-      // Don't take a purifier offline on a response we can't read.
-      this.opts.log.debug(`Coway ${context}: no isConnection flag (body=${redactBody(resp.data)}); assuming online.`);
-      return true;
+      // A response we can't read changes nothing: keep the last confirmed
+      // state, or online if there is none yet.
+      const last = this.lastConnection.get(device.deviceId) ?? true;
+      this.opts.log.debug(
+        `Coway ${context}: no isConnection flag (body=${redactBody(resp.data)}); ` +
+        `keeping the last known state (${last ? 'online' : 'offline'}).`,
+      );
+      return last;
     }
+    this.lastConnection.set(device.deviceId, connected);
     return connected;
   }
 
   private async fetchStatus(device: CowayDevice): Promise<AnyObj> {
     const context = `status for ${device.name}`;
     const body = await this.authedJsonGet(
-      `${Endpoint.BASE_URI}${Endpoint.DEVICES}/${device.deviceId}/status`, undefined, context,
+      `${Endpoint.BASE_URI}${Endpoint.DEVICES}/${device.deviceId}/status`, undefined, context, POLL_READ_ATTEMPTS,
     );
     const attributes = body?.data?.statusInfo?.attributes;
     // A missing or empty block would otherwise fall through to an
@@ -281,14 +301,22 @@ export class CowayClient {
     if (this.sensorsRefused.has(device.deviceId)) return {};
     const context = `sensor readings for ${device.name}`;
     await this.ensureFreshToken();
-    const resp = await withRetry(
-      () => axios.get(`${Endpoint.BASE_URI}${Endpoint.DEVICES}/${device.deviceId}/sensor`, {
-        headers: this.authHeaders(),
-        ...baseRequestConfig(),
-      }),
-      this.opts.log,
-      context,
-    );
+    let resp: AxiosResponse;
+    try {
+      resp = await withRetry(
+        () => axios.get(`${Endpoint.BASE_URI}${Endpoint.DEVICES}/${device.deviceId}/sensor`, {
+          headers: this.authHeaders(),
+          ...baseRequestConfig(),
+        }),
+        this.opts.log,
+        context,
+        POLL_READ_ATTEMPTS,
+      );
+    } catch (err) {
+      // Network failure after retries: same as an error response.
+      this.noteSensorFailure(device, context, err instanceof Error ? err.message : String(err));
+      return {};
+    }
     if (resp.status === 401 || resp.status === 403) {
       this.sensorsRefused.add(device.deviceId);
       this.opts.log.info(
@@ -304,14 +332,19 @@ export class CowayClient {
     const attributes = resp.data?.data?.sensorInfo?.attributes;
     if (resp.status < 200 || resp.status >= 300 || !attributes || typeof attributes !== 'object') {
       const detail = resp.status >= 200 && resp.status < 300 ? 'no sensorInfo attributes' : `HTTP ${resp.status}`;
-      const first = !this.sensorsFailing.has(device.deviceId);
-      this.sensorsFailing.add(device.deviceId);
-      const message = `Coway ${context}: ${detail}; keeping last known particulate readings.`;
-      if (first) this.opts.log.warn(message); else this.opts.log.debug(message);
+      this.noteSensorFailure(device, context, detail);
       return {};
     }
     this.sensorsFailing.delete(device.deviceId);
     return attributes as AnyObj;
+  }
+
+  /** Warn on the first sensor failure in a row; later ones go to debug. */
+  private noteSensorFailure(device: CowayDevice, context: string, detail: string): void {
+    const first = !this.sensorsFailing.has(device.deviceId);
+    this.sensorsFailing.add(device.deviceId);
+    const message = `Coway ${context}: ${detail}; keeping last known particulate readings.`;
+    if (first) this.opts.log.warn(message); else this.opts.log.debug(message);
   }
 
   /**
@@ -325,11 +358,16 @@ export class CowayClient {
       return cached.entries;
     }
     const entries = await this.fetchSupplies(device);
+    if (entries === null) {
+      // Network failure: reuse what we have, and try again next poll.
+      return cached?.entries ?? [];
+    }
     this.suppliesCache.set(device.deviceId, { fetchedAt: Date.now(), entries });
     return entries;
   }
 
-  private async fetchSupplies(device: CowayDevice): Promise<SuppliesEntry[]> {
+  /** Null on a network failure, which shouldn't fail the whole poll. */
+  private async fetchSupplies(device: CowayDevice): Promise<SuppliesEntry[] | null> {
     const url = `${Endpoint.BASE_URI}${Endpoint.PLACES}/${device.placeId}/devices/${device.deviceId}/supplies`;
     const context = `supplies for ${device.name}`;
     await this.ensureFreshToken();
@@ -351,14 +389,26 @@ export class CowayClient {
       }),
       this.opts.log,
       context,
+      POLL_READ_ATTEMPTS,
     );
-    let resp = await doFetch();
-    if (resp.status === 401) {
+    const fetchOrNull = async (): Promise<AxiosResponse | null> => {
+      try {
+        return await doFetch();
+      } catch (err) {
+        this.opts.log.debug(
+          `Coway ${context}: ${err instanceof Error ? err.message : String(err)}; keeping last known filter state.`,
+        );
+        return null;
+      }
+    };
+    let resp = await fetchOrNull();
+    if (resp?.status === 401) {
       // Same one-shot refresh-and-retry as authedJsonRequest: don't let a
       // server-side token revocation silently blank the filter data.
       await this.forceRefresh();
-      resp = await doFetch();
+      resp = await fetchOrNull();
     }
+    if (!resp) return null;
     if (resp.status === 429) {
       // Rate limiting is account-wide, not endpoint-specific: surface the
       // typed error instead of degrading quietly.
@@ -464,7 +514,7 @@ export class CowayClient {
   private async authedJsonRequest(
     method: 'get' | 'post',
     url: string,
-    opts: { params?: Record<string, unknown>; payload?: unknown; context?: string } = {},
+    opts: { params?: Record<string, unknown>; payload?: unknown; context?: string; attempts?: number } = {},
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   ): Promise<any> {
     const context = opts.context ?? url;
@@ -480,6 +530,7 @@ export class CowayClient {
         : axios.post(url, opts.payload, buildCfg())),
       this.opts.log,
       context,
+      opts.attempts,
     );
     let resp = await doRequest();
     if (resp.status === 401) {
@@ -500,9 +551,15 @@ export class CowayClient {
    * so unlike POST, a missing or non-object body is an error here.
    */
   // `any` for the same reason as authedJsonRequest.
+  private async authedJsonGet(
+    url: string,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    params?: Record<string, any>,
+    context = url,
+    attempts?: number,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private async authedJsonGet(url: string, params?: Record<string, any>, context = url): Promise<any> {
-    const body = await this.authedJsonRequest('get', url, { params, context });
+  ): Promise<any> {
+    const body = await this.authedJsonRequest('get', url, { params, context, attempts });
     if (body === undefined) {
       throw new Error(`Coway returned non-JSON for ${context}`);
     }

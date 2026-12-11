@@ -36,21 +36,16 @@ export class SessionStore {
   }
 
   load(): StoredSession {
-    try {
-      const parsed = JSON.parse(fs.readFileSync(this.file, 'utf8'));
-      if (parsed && parsed.version === 1 && typeof parsed.deviceId === 'string') {
-        return parsed as StoredSession;
-      }
-    } catch {
-      // Missing or unreadable: start a fresh session record below.
-    }
+    const existing = this.read();
+    if (existing) return existing;
     const fresh: StoredSession = { version: 1, deviceId: randomUUID() };
     this.write(fresh);
     return fresh;
   }
 
+  /** Read-only: never creates or rewrites the file. */
   hasSession(): boolean {
-    return !!this.load().refreshToken;
+    return !!this.read()?.refreshToken;
   }
 
   deviceId(): string {
@@ -71,6 +66,31 @@ export class SessionStore {
   clearTokens(): void {
     const { deviceId } = this.load();
     this.write({ version: 1, deviceId });
+  }
+
+  /**
+   * The stored session, or undefined when there is none yet. A file that
+   * isn't valid JSON or isn't a session holds nothing usable, so it counts as
+   * none. Any other read failure (permissions, for example) throws: replacing
+   * a file we can't read could destroy a working sign-in.
+   */
+  private read(): StoredSession | undefined {
+    let text: string;
+    try {
+      text = fs.readFileSync(this.file, 'utf8');
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+      throw err;
+    }
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed && parsed.version === 1 && typeof parsed.deviceId === 'string') {
+        return parsed as StoredSession;
+      }
+    } catch {
+      // Not JSON: treated as no session below.
+    }
+    return undefined;
   }
 
   private write(session: StoredSession): void {

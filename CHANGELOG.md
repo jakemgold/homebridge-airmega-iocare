@@ -12,8 +12,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 - The plugin reads purifier status from Coway's status API instead of its 470 KB web page. Each update downloads far less data, and Coway redesigning the web page can no longer break status updates. Filter life now comes from the address in Coway's integration guide.
-- The polling interval minimum is now 60 seconds, because Coway asks integrations never to read a purifier more than once a minute. A configured value below 60 now uses 60 and logs a warning.
+- The polling interval minimum is now 60 seconds, because Coway asks integrations never to read a purifier more than once a minute. A configured value below 60 now uses 60 and logs a warning. The maximum is one day: a much larger value used to overflow Node's timer and poll nonstop.
+- When Coway returns a server error for a purifier read, the plugin no longer retries within seconds. It waits for the next poll, as Coway's one-read-per-minute limit asks. Sign-in and commands still retry.
 - The Firmware field in Apple Home's accessory details now shows the plugin version, for example 1.2.0. Coway's API no longer reports the purifier's firmware, so the field showed 0.0. The plugin version is useful when you report a problem.
+
+### Removed
+- The model table no longer lists `AP-1521E`. Coway confirmed that no such model exists and that the Airmega 300S is only `AP-1515G`. The entry came from another integration.
 
 ### Fixed
 - The Airmega 400S, 300S, and MightyS no longer show a PM10 density. Coway confirmed that these models' particulate sensors report relative values, not µg/m³, so the number in Apple Home was misleading. The air quality level still comes from the purifier's own grade, the same one that drives its indicator light. The 250S and IconS report real concentrations and keep their PM readings.
