@@ -109,14 +109,26 @@ class CowayClient {
             if (!await this.fetchOnline(device)) {
                 return { online: false };
             }
-            const [status, supplies] = await Promise.all([
+            // Settle both, so a rate limit from either one starts the account-wide
+            // pause even when the other failed first.
+            const [statusResult, suppliesResult] = await Promise.allSettled([
                 this.fetchStatus(device),
-                this.getSupplies(device),
+                this.optionalRead(() => this.getSupplies(device), [], `supplies for ${device.name}`),
             ]);
-            // Sequenced after /status on purpose: /status already ran the one-shot
-            // 401 refresh, so a 401 from /sensor means Coway refuses it for this
-            // sign-in, not that the token expired.
-            const sensors = opts.withSensors ? await this.fetchSensors(device) : {};
+            for (const r of [statusResult, suppliesResult]) {
+                if (r.status === 'rejected' && r.reason instanceof auth_1.RateLimitedError)
+                    throw r.reason;
+            }
+            if (statusResult.status === 'rejected')
+                throw statusResult.reason;
+            if (suppliesResult.status === 'rejected')
+                throw suppliesResult.reason;
+            const status = statusResult.value;
+            const supplies = suppliesResult.value;
+            // After /status, so a token refresh it needed is already done.
+            const sensors = opts.withSensors
+                ? await this.optionalRead(() => this.fetchSensors(device), {}, `sensor readings for ${device.name}`)
+                : {};
             return {
                 online: true,
                 state: assembleDeviceState(status, sensors, supplies, this.opts.log),
@@ -160,6 +172,23 @@ class CowayClient {
      * during the block extend it. Commands still go through, since they're
      * user-initiated; one that hits the limit just extends the pause.
      */
+    /**
+     * Run a read the poll can do without (filter life, particulate readings).
+     * A transient failure anywhere in it, including its token refresh, returns
+     * the fallback instead of discarding the control state /status returned.
+     * Rate limits and sign-in failures still propagate: they affect every read.
+     */
+    async optionalRead(work, fallback, context) {
+        try {
+            return await work();
+        }
+        catch (err) {
+            if (err instanceof auth_1.RateLimitedError || err instanceof auth_1.AuthError)
+                throw err;
+            this.opts.log.debug(`Coway ${context}: ${err instanceof Error ? err.message : String(err)}; skipped this poll.`);
+            return fallback;
+        }
+    }
     async watchRateLimit(work) {
         try {
             return await work();
@@ -226,6 +255,11 @@ class CowayClient {
         if (!attributes || typeof attributes !== 'object' || Object.keys(attributes).length === 0) {
             throw new Error(`Coway ${context} has no statusInfo attributes (body=${(0, redact_1.redactBody)(body)})`);
         }
+        // Power and mode drive the tile. Without them, the defaults would show
+        // as real state, so fail the poll the same way.
+        if (attributes[endpoints_1.Attribute.POWER] === undefined || attributes[endpoints_1.Attribute.MODE] === undefined) {
+            throw new Error(`Coway ${context} is missing power or mode (body=${(0, redact_1.redactBody)(body)})`);
+        }
         return attributes;
     }
     /**
@@ -237,18 +271,28 @@ class CowayClient {
             return {};
         const context = `sensor readings for ${device.name}`;
         await this.ensureFreshToken();
-        let resp;
-        try {
-            resp = await (0, http_1.withRetry)(() => axios_1.default.get(`${endpoints_1.Endpoint.BASE_URI}${endpoints_1.Endpoint.DEVICES}/${device.deviceId}/sensor`, {
-                headers: this.authHeaders(),
-                ...(0, http_1.baseRequestConfig)(),
-            }), this.opts.log, context, POLL_READ_ATTEMPTS);
+        const doFetch = async () => {
+            try {
+                return await (0, http_1.withRetry)(() => axios_1.default.get(`${endpoints_1.Endpoint.BASE_URI}${endpoints_1.Endpoint.DEVICES}/${device.deviceId}/sensor`, {
+                    headers: this.authHeaders(),
+                    ...(0, http_1.baseRequestConfig)(),
+                }), this.opts.log, context, POLL_READ_ATTEMPTS);
+            }
+            catch (err) {
+                // Network failure: same as an error response.
+                this.noteSensorFailure(device, context, err instanceof Error ? err.message : String(err));
+                return null;
+            }
+        };
+        let resp = await doFetch();
+        if (resp?.status === 401) {
+            // The usual one-shot refresh first: only a 401 with a fresh token means
+            // Coway refuses this read for the sign-in.
+            await this.forceRefresh();
+            resp = await doFetch();
         }
-        catch (err) {
-            // Network failure after retries: same as an error response.
-            this.noteSensorFailure(device, context, err instanceof Error ? err.message : String(err));
+        if (!resp)
             return {};
-        }
         if (resp.status === 401 || resp.status === 403) {
             this.sensorsRefused.add(device.deviceId);
             this.opts.log.info(`Coway does not share particulate readings for ${device.name} with this sign-in; ` +

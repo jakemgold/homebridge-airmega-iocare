@@ -67,16 +67,29 @@ class SessionStore {
                 return undefined;
             throw err;
         }
+        let parsed;
         try {
-            const parsed = JSON.parse(text);
-            if (parsed && parsed.version === 1 && typeof parsed.deviceId === 'string') {
-                return parsed;
-            }
+            parsed = JSON.parse(text);
         }
         catch {
-            // Not JSON: treated as no session below.
+            return undefined; // Not JSON: no session.
         }
-        return undefined;
+        if (!parsed || parsed.version !== 1 || typeof parsed.deviceId !== 'string' || !parsed.deviceId) {
+            return undefined;
+        }
+        const session = { version: 1, deviceId: parsed.deviceId };
+        // Keep the tokens only when they're usable. Anything else (a hand edit, a
+        // future format) means "not linked", and the device ID survives.
+        if (isNonEmptyString(parsed.refreshToken)) {
+            session.refreshToken = parsed.refreshToken;
+            if (isNonEmptyString(parsed.accessToken) && Number.isFinite(parsed.accessExpiresAt)) {
+                session.accessToken = parsed.accessToken;
+                session.accessExpiresAt = parsed.accessExpiresAt;
+            }
+        }
+        if (typeof parsed.linkedAt === 'string')
+            session.linkedAt = parsed.linkedAt;
+        return session;
     }
     write(session) {
         fs_1.default.mkdirSync(this.dir, { recursive: true, mode: 0o700 });
@@ -86,4 +99,7 @@ class SessionStore {
     }
 }
 exports.SessionStore = SessionStore;
+function isNonEmptyString(value) {
+    return typeof value === 'string' && value.length > 0;
+}
 //# sourceMappingURL=sessionStore.js.map

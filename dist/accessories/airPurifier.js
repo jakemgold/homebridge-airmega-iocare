@@ -78,6 +78,10 @@ class AirPurifierAccessory {
                 `Please file an issue with this productModel string so a capability row can be added.`);
         }
         this.fanSpeedDebouncer = new Debouncer(SETTER_DEBOUNCE_MS, async (speed) => {
+            // The write was accepted while online, but the purifier went offline
+            // before the slider settled: don't send a command it can't receive.
+            if (!this.online)
+                return;
             try {
                 this.commandEpoch++;
                 await this.platform.client.sendCommand(this.device, endpoints_1.Attribute.FAN_SPEED, String(speed));
@@ -306,6 +310,8 @@ class AirPurifierAccessory {
             // the HomeKit switch reads off.
             if (this.state && this.state.mode !== preset.apiMode)
                 return;
+            if (!this.online)
+                return;
             // Detached timer: a rejection here would crash Homebridge, so catch it.
             this.exitPresetToAuto().catch(err => this.platform.log.warn(`${this.device.name}: exit-preset command failed: ` +
                 `${err instanceof Error ? err.message : String(err)}`));
@@ -334,13 +340,27 @@ class AirPurifierAccessory {
     }
     // --- polling ---
     startPolling() {
-        // Log only the message — bare Error objects from axios may carry config
-        // and request properties that contain Authorization headers or the login
-        // form body in their stringified form.
-        this.refresh().catch(e => this.platform.log.warn(`${this.device.name}: initial refresh failed: ${e instanceof Error ? e.message : String(e)}`));
-        this.pollHandle = setInterval(() => {
-            this.refresh().catch(e => this.notePollFailure(e));
-        }, this.pollingInterval);
+        const poll = async (first) => {
+            try {
+                await this.refresh();
+            }
+            catch (e) {
+                // Log only the message — bare Error objects from axios may carry
+                // config and request properties that contain Authorization headers or
+                // the login form body in their stringified form.
+                if (first) {
+                    this.platform.log.warn(`${this.device.name}: initial refresh failed: ${e instanceof Error ? e.message : String(e)}`);
+                }
+                else {
+                    this.notePollFailure(e);
+                }
+            }
+            // The next poll starts a full interval after this one finished, not
+            // after it started. A fixed timer let a slow poll and a fast one read
+            // the purifier less than a minute apart, past Coway's limit.
+            this.pollHandle = setTimeout(() => void poll(false), this.pollingInterval);
+        };
+        void poll(true);
     }
     /**
      * Log a poll failure. One-off failures are routine (a 5xx, a timeout) and
@@ -365,9 +385,8 @@ class AirPurifierAccessory {
             this.platform.log.debug(`${this.device.name}: skipping poll while Coway rate-limits the account`);
             return;
         }
-        // Guard against overlapping polls: a slow Coway response (several
-        // round-trips of up to 15 s each) can outlast the polling interval, and
-        // unguarded setInterval would queue successors on top.
+        // Guard against overlapping polls. The poll loop already waits for each
+        // poll to finish; this keeps any future caller from starting a second.
         if (this.refreshing) {
             this.platform.log.debug(`${this.device.name}: skipping poll, prior refresh still in flight`);
             return;
@@ -391,6 +410,8 @@ class AirPurifierAccessory {
                     this.online = false;
                     this.platform.log.info(`${this.device.name}: Coway reports the purifier offline; Apple Home shows No Response until it reconnects.`);
                     this.setLiveCharacteristicsError();
+                    this.fanSpeedDebouncer.cancel();
+                    this.cancelPresetExit();
                 }
                 return;
             }

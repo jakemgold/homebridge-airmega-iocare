@@ -14,7 +14,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The plugin reads purifier status from Coway's status API instead of its 470 KB web page. Each update downloads far less data, and Coway redesigning the web page can no longer break status updates. Filter life now comes from the address in Coway's integration guide.
 - The polling interval minimum is now 60 seconds, because Coway asks integrations never to read a purifier more than once a minute. A configured value below 60 now uses 60 and logs a warning. The maximum is one day: a much larger value used to overflow Node's timer and poll nonstop.
 - When Coway returns a server error for a purifier read, the plugin no longer retries within seconds. It waits for the next poll, as Coway's one-read-per-minute limit asks. Sign-in and commands still retry.
+- Each poll now starts a full polling interval after the previous one finishes. Before, a slow poll followed by a fast one could read a purifier less than a minute apart.
 - The Firmware field in Apple Home's accessory details now shows the plugin version, for example 1.2.0. Coway's API no longer reports the purifier's firmware, so the field showed 0.0. The plugin version is useful when you report a problem.
+
+### Security
+- The password login refuses a redirect that would resend the password to a server outside `coway.com`.
 
 ### Removed
 - The model table no longer lists `AP-1521E`. Coway confirmed that no such model exists and that the Airmega 300S is only `AP-1515G`. The entry came from another integration.

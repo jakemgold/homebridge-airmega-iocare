@@ -50,6 +50,13 @@ export declare class CowayClient {
      * during the block extend it. Commands still go through, since they're
      * user-initiated; one that hits the limit just extends the pause.
      */
+    /**
+     * Run a read the poll can do without (filter life, particulate readings).
+     * A transient failure anywhere in it, including its token refresh, returns
+     * the fallback instead of discarding the control state /status returned.
+     * Rate limits and sign-in failures still propagate: they affect every read.
+     */
+    private optionalRead;
     private watchRateLimit;
     /**
      * Whether Coway's server can reach the purifier. A 401 gets the usual

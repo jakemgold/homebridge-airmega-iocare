@@ -225,8 +225,15 @@ class DeviceFlowAuth {
             tokens = await refreshSessionTokens(endpoints, refreshToken, this.log);
         }
         catch (err) {
-            if (err instanceof ReauthorizationRequiredError && this.store.load().refreshToken === refreshToken) {
-                this.store.clearTokens();
+            if (err instanceof ReauthorizationRequiredError) {
+                const current = this.store.load().refreshToken;
+                if (current === refreshToken) {
+                    this.store.clearTokens();
+                }
+                else if (current) {
+                    // Relinked while Coway rejected the old token: use the new session.
+                    return this.login();
+                }
             }
             throw err;
         }

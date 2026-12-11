@@ -26,6 +26,9 @@
     const show = (id, visible) => $(id).classList.toggle('d-none', !visible);
     let pollTimer = null;
     let expiresAt = 0;
+    // Bumped on every start and cancel. A reply that arrives for an older
+    // attempt must not touch the page or the newer attempt's timer.
+    let attempt = 0;
 
     function setStatus(text) {
       $('status-text').textContent = text;
@@ -60,13 +63,14 @@
       renderIdle(await homebridge.request('/status'));
     }
 
-    async function poll() {
+    async function poll(id) {
       try {
         const result = await homebridge.request('/link/poll');
+        if (id !== attempt) return;
         if (result.status === 'pending') {
           const minutes = Math.max(0, Math.ceil((expiresAt - Date.now()) / 60000));
           $('code-status').textContent = `Waiting for your approval. The code expires in about ${minutes} minute(s).`;
-          pollTimer = setTimeout(poll, result.interval * 1000);
+          pollTimer = setTimeout(() => poll(id), result.interval * 1000);
           return;
         }
         if (result.status === 'approved') {
@@ -81,6 +85,7 @@
           homebridge.toast.warning('The code expired before it was approved. Select Link Coway account to get a new one.');
         }
       } catch (err) {
+        if (id !== attempt) return;
         await refreshStatus();
         homebridge.toast.error(err.message || String(err));
       }
@@ -88,8 +93,10 @@
 
     $('link-btn').addEventListener('click', async () => {
       homebridge.showSpinner();
+      const id = ++attempt;
       try {
         const code = await homebridge.request('/link/start');
+        if (id !== attempt) return;
         expiresAt = Date.now() + code.expiresIn * 1000;
         $('link').textContent = code.link;
         $('link').href = code.link;
@@ -100,7 +107,7 @@
         show('code-panel', true);
         show('link-btn', false);
         show('cancel-btn', true);
-        pollTimer = setTimeout(poll, code.interval * 1000);
+        pollTimer = setTimeout(() => poll(id), code.interval * 1000);
       } catch (err) {
         homebridge.toast.error(err.message || String(err));
       } finally {
@@ -109,6 +116,7 @@
     });
 
     $('cancel-btn').addEventListener('click', async () => {
+      attempt++;
       stopPolling();
       await homebridge.request('/link/cancel');
       await refreshStatus();

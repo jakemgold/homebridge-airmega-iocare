@@ -112,7 +112,8 @@ class AirmegaUiServer extends HomebridgePluginUiServer {
       }
       // A dropped connection or a Coway hiccup: back off, then the next poll
       // is the retry (RFC 8628 section 3.5).
-      pending.interval = Math.min(pending.interval * 2, MAX_LINK_POLL_INTERVAL_S);
+      // Never below the interval Coway set, which can exceed the cap.
+      pending.interval = Math.max(pending.interval, Math.min(pending.interval * 2, MAX_LINK_POLL_INTERVAL_S));
       pending.nextPollAt = Date.now() + pending.interval * 1000;
       return { status: 'pending', interval: pending.interval };
     } finally {

@@ -163,6 +163,7 @@ async function submitCredentials(actionUrl, cookies, params) {
             'cookie': cookies,
         },
         maxRedirects: 5,
+        beforeRedirect: http_1.refuseOffsiteBodyRedirect,
         ...(0, http_1.baseRequestConfig)(),
     }), params.log, 'credentials submit');
     // Map only rate-limit and server errors here; 4xx pages still carry HTML
@@ -256,6 +257,7 @@ async function authenticateViaR2(params) {
             'x-xsrf-token': xsrfToken,
             ...(cookieHeader ? { cookie: cookieHeader } : {}),
         },
+        beforeRedirect: http_1.refuseOffsiteBodyRedirect,
         ...(0, http_1.baseRequestConfig)(),
     }), params.log, 'r2 credentials submit');
     if (resp.status === 429) {

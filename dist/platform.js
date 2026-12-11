@@ -147,7 +147,8 @@ class AirmegaPlatform {
                         throw err;
                     // A dropped connection or a Coway hiccup: back off, then the next
                     // poll is the retry (RFC 8628 section 3.5).
-                    interval = Math.min(interval * 2, deviceFlow_1.MAX_LINK_POLL_INTERVAL_S);
+                    // Never below the interval Coway set, which can exceed the cap.
+                    interval = Math.max(interval, Math.min(interval * 2, deviceFlow_1.MAX_LINK_POLL_INTERVAL_S));
                     this.log.debug(`Coway sign-in check failed: ${err instanceof Error ? err.message : String(err)}`);
                     continue;
                 }

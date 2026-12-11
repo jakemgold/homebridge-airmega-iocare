@@ -82,15 +82,27 @@ export class SessionStore {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
       throw err;
     }
+    let parsed;
     try {
-      const parsed = JSON.parse(text);
-      if (parsed && parsed.version === 1 && typeof parsed.deviceId === 'string') {
-        return parsed as StoredSession;
-      }
+      parsed = JSON.parse(text);
     } catch {
-      // Not JSON: treated as no session below.
+      return undefined; // Not JSON: no session.
     }
-    return undefined;
+    if (!parsed || parsed.version !== 1 || typeof parsed.deviceId !== 'string' || !parsed.deviceId) {
+      return undefined;
+    }
+    const session: StoredSession = { version: 1, deviceId: parsed.deviceId };
+    // Keep the tokens only when they're usable. Anything else (a hand edit, a
+    // future format) means "not linked", and the device ID survives.
+    if (isNonEmptyString(parsed.refreshToken)) {
+      session.refreshToken = parsed.refreshToken;
+      if (isNonEmptyString(parsed.accessToken) && Number.isFinite(parsed.accessExpiresAt)) {
+        session.accessToken = parsed.accessToken;
+        session.accessExpiresAt = parsed.accessExpiresAt;
+      }
+    }
+    if (typeof parsed.linkedAt === 'string') session.linkedAt = parsed.linkedAt;
+    return session;
   }
 
   private write(session: StoredSession): void {
@@ -99,4 +111,8 @@ export class SessionStore {
     fs.writeFileSync(tmp, JSON.stringify(session, null, 2), { mode: 0o600 });
     fs.renameSync(tmp, this.file);
   }
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0;
 }

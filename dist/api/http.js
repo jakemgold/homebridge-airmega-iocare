@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.MAX_RESPONSE_BYTES = void 0;
 exports.baseRequestConfig = baseRequestConfig;
+exports.refuseOffsiteBodyRedirect = refuseOffsiteBodyRedirect;
 exports.withRetry = withRetry;
 // Cap any single response we accept from Coway. Every legitimate response is
 // far smaller; the cap stops a misbehaving or hostile response from OOM-ing
@@ -36,6 +37,20 @@ function baseRequestConfig() {
         maxBodyLength: exports.MAX_RESPONSE_BYTES,
         validateStatus: () => true,
     };
+}
+/**
+ * A `beforeRedirect` hook for POSTs whose body carries a password. A 307 or
+ * 308 resends the body to the new location, so refuse one that leaves
+ * Coway's domain. Coway's own sign-in redirects stay on coway.com, and a 302
+ * or 303 turns the POST into a GET without the body.
+ */
+function refuseOffsiteBodyRedirect(options, response) {
+    if (response.statusCode !== 307 && response.statusCode !== 308)
+        return;
+    const host = String(options.hostname ?? '').toLowerCase();
+    if (host !== 'coway.com' && !host.endsWith('.coway.com')) {
+        throw new Error(`Coway sign-in redirected to ${host || 'an unknown host'}; refusing to resend the password there.`);
+    }
 }
 /**
  * Run an axios call with exponential backoff on transient failures: 5xx

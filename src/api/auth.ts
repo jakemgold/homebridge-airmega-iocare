@@ -3,7 +3,7 @@ import { Logger } from 'homebridge';
 import { URL, URLSearchParams } from 'url';
 
 import { Endpoint, Parameter, Header, ErrorMessage, R2_XSRF_COOKIE } from './endpoints';
-import { baseRequestConfig, withRetry } from './http';
+import { baseRequestConfig, refuseOffsiteBodyRedirect, withRetry } from './http';
 import { redactBody, maskEmail } from './redact';
 
 export interface AuthTokens {
@@ -217,6 +217,7 @@ async function submitCredentials(
         'cookie': cookies,
       },
       maxRedirects: 5,
+      beforeRedirect: refuseOffsiteBodyRedirect,
       ...baseRequestConfig(),
     }),
     params.log,
@@ -339,6 +340,7 @@ async function authenticateViaR2(params: LoginParams): Promise<string> {
           'x-xsrf-token': xsrfToken,
           ...(cookieHeader ? { cookie: cookieHeader } : {}),
         },
+        beforeRedirect: refuseOffsiteBodyRedirect,
         ...baseRequestConfig(),
       },
     ),
