@@ -101,11 +101,11 @@ IoCare+ is also **region-gated**: as of this writing Coway lists it for the US, 
 
 1. Open the Homebridge UI and go to **Plugins**.
 2. Search for **`homebridge-airmega-iocare`** and click **Install**.
-3. When the install finishes, click **Settings** on the plugin tile, then click **Link Coway account**.
-4. Scan the QR code with your phone, or open the link. Check that Coway's page shows the same code, sign in to your Coway account there, and approve.
-5. Restart Homebridge.
-
-You can sign in with your IoCare+ username and password instead. Open **Password sign-in** in the same settings form and enter them there. See [Signing in](#signing-in) for the difference.
+3. When the install finishes, click **Settings** on the plugin tile and fill in:
+   - **Username**: your IoCare+ login (email or phone number)
+   - **Password**: your IoCare+ password
+   - Leave the rest at defaults unless you have a reason to change them.
+4. Save and restart Homebridge.
 
 ### Via npm
 
@@ -135,39 +135,6 @@ To pin a branch:
 sudo env "PATH=/opt/homebridge/bin:$PATH" npm install --prefix /var/lib/homebridge git+https://github.com/jakemgold/homebridge-airmega-iocare.git#dev
 ```
 
-## Signing in
-
-The plugin signs in to Coway in one of two ways:
-
-- **Linked Coway account (recommended).** You approve the plugin once on Coway's own sign-in page, and the plugin never sees your password. This is the sign-in Coway built for integrations.
-- **Username and password.** The plugin signs in with your IoCare+ login, the way earlier versions did. It still works, but Coway plans to retire password sign-in for integrations.
-
-If both are set up, the plugin uses the linked account. The log line `Logged in to Coway IoCare+ with your linked Coway account.` confirms it.
-
-### Switching from a password
-
-Existing setups keep working after the update, with no changes. To switch:
-
-1. Open the plugin's **Settings** and click **Link Coway account**.
-2. Approve the code on Coway's page.
-3. Restart Homebridge, and check the log for the line above.
-4. If you like, delete your username and password from the **Password sign-in** section of the settings. The plugin no longer uses them.
-
-Apple Home keeps the same accessories, so your rooms, scenes, and automations stay as they are.
-
-### How long a link lasts
-
-- A link lasts up to a year. After that, the log asks you to link again.
-- If Homebridge stays off for more than about 30 days, the link expires early, and you need to link again.
-- Coway allows five linked sign-ins per Coway account for this plugin. Linking a sixth Homebridge signs out the oldest one.
-- To unlink, click **Unlink Coway account** in the settings and restart Homebridge. The plugin asks Coway to end the sign-in and deletes its stored tokens.
-
-The plugin stores the link's tokens in Homebridge's storage folder, in `homebridge-airmega-iocare/coway-session.json`. Only the user that Homebridge runs as can read the file.
-
-### Without the Homebridge UI
-
-If you edit `config.json` by hand and leave out the username and password, the plugin prints a link and a code in the Homebridge log at startup. Open the link on your phone, check that Coway shows the same code, and approve it. If the code expires first, restart Homebridge for a new one.
-
 ## Configuration
 
 The Homebridge UI Settings form drives this for you, but the underlying `config.json` block looks like:
@@ -190,9 +157,9 @@ The Homebridge UI Settings form drives this for you, but the underlying `config.
 
 | Key                  | Default | Description |
 |----------------------|---------|-------------|
-| `username`           | —       | IoCare+ login (email or phone number). Needed only for password sign-in. |
-| `password`           | —       | IoCare+ password. Needed only for password sign-in. |
-| `skipPasswordChange` | `true`  | Password sign-in only. Coway asks for a new password every 60 days. With this on, the plugin defers the request and continues working. With it off, login fails until you change the password in the IoCare+ app and update it here. |
+| `username`           | —       | IoCare+ login (email or phone number). Required. |
+| `password`           | —       | IoCare+ password. Required. |
+| `skipPasswordChange` | `true`  | Coway asks for a new password every 60 days. With this on, the plugin defers the request and continues working. With it off, login fails until you change the password in the IoCare+ app and update it here. |
 | `pollingInterval`    | `60`    | Seconds between state polls. Minimum 60, because Coway allows at most one read per purifier per minute. |
 | `exposeLight`        | `true`  | Whether to expose the front-panel LED as a HomeKit switch. |
 
@@ -237,9 +204,7 @@ If that file doesn't exist, the install went to the wrong location. Re-run the i
 
 ### Login failures
 
-If the log says **Coway sign-in has expired**, open the plugin settings, click **Link Coway account** again, and restart Homebridge.
-
-With password sign-in, the most common cause is a changed password. The plugin logs in with the password saved in its settings, so if you change your password in the IoCare+ app (for example, after Coway's 60-day reminder), update it in the plugin settings too and restart Homebridge.
+The most common cause is a changed password. The plugin logs in with the password saved in its settings, so if you change your password in the IoCare+ app (for example, after Coway's 60-day reminder), update it in the plugin settings too and restart Homebridge.
 
 While the 60-day reminder is active, the plugin warns about it on every restart and keeps working, as long as **Skip 60-day password change prompt** is on (the default).
 

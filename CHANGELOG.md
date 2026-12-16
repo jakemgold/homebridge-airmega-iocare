@@ -7,7 +7,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
-- **Coway's supported sign-in.** Link your Coway account once from the plugin's settings page, and the plugin no longer needs your password. You approve the plugin on Coway's own sign-in page, by QR code or link. Coway built this sign-in for integrations and plans to retire password sign-in for them. Password sign-in still works, so existing setups need no changes. The login log line now says which sign-in the plugin used. See [Signing in](README.md#signing-in).
 - Apple Home shows No Response while the purifier is offline, for example when it's unplugged or off Wi-Fi. The plugin used to keep showing the last known state, which looked current. It now checks the purifier's connection the same way Coway's app does.
 - The Airmega MightyS Bluetooth version (`AP-1519P`) is now recognized, so it gets the MightyS controls instead of a reduced fallback set.
 

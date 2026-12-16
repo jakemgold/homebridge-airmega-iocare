@@ -2,10 +2,9 @@
   "pluginAlias": "AirmegaPlatform",
   "pluginType": "platform",
   "singular": true,
-  "customUi": true,
   "schema": {
     "type": "object",
-    "required": ["name"],
+    "required": ["name", "username", "password"],
     "properties": {
       "name": {
         "title": "Name",
@@ -45,18 +44,5 @@
         "default": true
       }
     }
-  },
-  "layout": [
-    "pollingInterval",
-    "exposeLight",
-    {
-      "type": "fieldset",
-      "title": "Password sign-in",
-      "description": "Only needed if you don't link your Coway account above. Coway plans to retire password sign-in for integrations.",
-      "expandable": true,
-      "expanded": false,
-      "items": ["username", "password", "skipPasswordChange"]
-    },
-    "name"
-  ]
+  }
 }
