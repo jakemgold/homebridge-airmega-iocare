@@ -11,6 +11,7 @@ export declare class CowayClient {
     private countryCode?;
     private places;
     private refreshInFlight?;
+    private lastRefreshAt;
     private readonly suppliesCache;
     private rateLimitedUntil;
     private readonly connectionRefused;
@@ -139,4 +140,12 @@ export declare class CowayClient {
      */
     private forceRefresh;
     private doRefresh;
+    /**
+     * Decide whether a request that got a 401 is worth one retry. If another
+     * request already replaced the token it used, retry with the new one. If
+     * this client refreshed recently, the 401 is a refusal, not an expired
+     * token: report it instead of refreshing again (see MIN_401_REFRESH_GAP_MS).
+     * Otherwise refresh, then retry.
+     */
+    private recoverFrom401;
 }

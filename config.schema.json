@@ -10,11 +10,12 @@
       "name": {
         "title": "Name",
         "type": "string",
-        "default": "Airmega"
+        "default": "Airmega",
+        "description": "Shown in the Homebridge log."
       },
       "username": {
         "title": "IoCare+ Username",
-        "description": "Your IoCare+ login, an email address or phone number. Not needed once your Coway account is linked above.",
+        "description": "Your IoCare+ login, an email address or phone number.",
         "type": "string",
         "maxLength": 256
       },
@@ -23,7 +24,7 @@
         "type": "string",
         "maxLength": 256,
         "x-schema-form": { "type": "password" },
-        "description": "Not needed once your Coway account is linked above."
+        "description": "Your IoCare+ password."
       },
       "skipPasswordChange": {
         "title": "Skip 60-day password change prompt",
@@ -36,7 +37,6 @@
         "type": "integer",
         "default": 60,
         "minimum": 60,
-        "maximum": 86400,
         "description": "How often to read each purifier's state. Coway allows at most one read per minute."
       },
       "exposeLight": {
@@ -45,5 +45,18 @@
         "default": true
       }
     }
-  }
+  },
+  "layout": [
+    "pollingInterval",
+    "exposeLight",
+    {
+      "type": "fieldset",
+      "title": "Password sign-in",
+      "description": "Only needed if you don't link your Coway account above. Coway plans to retire password sign-in for integrations.",
+      "expandable": true,
+      "expanded": false,
+      "items": ["username", "password", "skipPasswordChange"]
+    },
+    "name"
+  ]
 }

@@ -36,6 +36,7 @@ exports.RATE_LIMIT_BACKOFF_MS = 60 * 60 * 1000;
 class PasswordAuth {
     params;
     canReLogin = true;
+    method = 'with your IoCare+ password';
     constructor(params) {
         this.params = params;
     }

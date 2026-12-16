@@ -54,10 +54,10 @@ export const DeviceFlow = {
   DEVICE_NAME: 'Homebridge Airmega',
 } as const;
 
-// The public client_id Coway issues for this plugin (no client secret exists
-// for this flow). Empty until issued: the device flow stays switched off and
-// the plugin keeps using the password login.
-export const DEVICE_FLOW_CLIENT_ID: string = '';
+// The public client_id Coway issued for this plugin. It's a public client:
+// there is no client secret, and the ID is meant to ship in the code.
+// An empty value switches the device flow off (password login only).
+export const DEVICE_FLOW_CLIENT_ID: string = 'ha-plugin-hbai-prd-HQYQ2toI';
 
 export const Header = {
   // Region header sent on JSON-API calls. Fixed to NUS (North

@@ -68,6 +68,7 @@ export declare class DeviceFlowAuth implements AuthProvider {
     private readonly store;
     private readonly log;
     readonly canReLogin = false;
+    readonly method = "with your linked Coway account";
     constructor(store: SessionStore, log: Logger);
     login(): Promise<AuthTokens>;
     /**

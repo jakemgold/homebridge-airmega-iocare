@@ -54,12 +54,20 @@ const SUPPLIES_TTL_MS = 30 * 60 * 1000;
 // retries in http.ts.
 const POLL_READ_ATTEMPTS = 1;
 
+// A 401 right after a token refresh means Coway refuses the request itself
+// (a missing permission, for example), and a new token can't fix that. So a
+// 401 triggers a refresh at most this often; otherwise every poll would
+// refresh at Coway's sign-in server.
+const MIN_401_REFRESH_GAP_MS = 10 * 60 * 1000;
+
 export class CowayClient {
   private tokens?: AuthTokens;
   private countryCode?: string;
   private places: CowayPlaceRow[] = [];
   // In-flight token refresh, shared by every concurrent caller — see forceRefresh.
   private refreshInFlight?: Promise<void>;
+  // When this client last refreshed its tokens (epoch ms); 0 if never.
+  private lastRefreshAt = 0;
   private readonly suppliesCache = new Map<string, { fetchedAt: number; entries: SuppliesEntry[] }>();
   // Epoch ms until which status polling stays paused after Coway rate-limited
   // the account. Rate limits are account-wide, so one pause covers every
@@ -92,7 +100,7 @@ export class CowayClient {
    */
   async login(): Promise<void> {
     this.tokens = await this.opts.auth.login();
-    this.opts.log.info('Logged in to Coway IoCare+.');
+    this.opts.log.info(`Logged in to Coway IoCare+ ${this.opts.auth.method}.`);
 
     this.countryCode = await this.fetchCountryCode();
     this.places = await this.fetchPlaces();
@@ -273,9 +281,9 @@ export class CowayClient {
       context,
       POLL_READ_ATTEMPTS,
     );
+    const usedToken = this.tokens?.accessToken;
     let resp = await doFetch();
-    if (resp.status === 401) {
-      await this.forceRefresh();
+    if (resp.status === 401 && await this.recoverFrom401(usedToken)) {
       resp = await doFetch();
     }
     if (resp.status === 401 || resp.status === 403) {
@@ -348,11 +356,11 @@ export class CowayClient {
         return null;
       }
     };
+    const usedToken = this.tokens?.accessToken;
     let resp = await doFetch();
-    if (resp?.status === 401) {
-      // The usual one-shot refresh first: only a 401 with a fresh token means
-      // Coway refuses this read for the sign-in.
-      await this.forceRefresh();
+    // The usual one-shot refresh first: only a 401 with a fresh token means
+    // Coway refuses this read for the sign-in.
+    if (resp?.status === 401 && await this.recoverFrom401(usedToken)) {
       resp = await doFetch();
     }
     if (!resp) return {};
@@ -440,11 +448,11 @@ export class CowayClient {
         return null;
       }
     };
+    const usedToken = this.tokens?.accessToken;
     let resp = await fetchOrNull();
-    if (resp?.status === 401) {
-      // Same one-shot refresh-and-retry as authedJsonRequest: don't let a
-      // server-side token revocation silently blank the filter data.
-      await this.forceRefresh();
+    // Same one-shot refresh-and-retry as authedJsonRequest: don't let a
+    // server-side token revocation silently blank the filter data.
+    if (resp?.status === 401 && await this.recoverFrom401(usedToken)) {
       resp = await fetchOrNull();
     }
     if (!resp) return null;
@@ -571,9 +579,9 @@ export class CowayClient {
       context,
       opts.attempts,
     );
+    const usedToken = this.tokens?.accessToken;
     let resp = await doRequest();
-    if (resp.status === 401) {
-      await this.forceRefresh();
+    if (resp.status === 401 && await this.recoverFrom401(usedToken)) {
       resp = await doRequest();
     }
     this.assertResponseOk(resp, context);
@@ -704,14 +712,30 @@ export class CowayClient {
     this.opts.log.debug('Coway: refreshing access token');
     try {
       this.tokens = await this.opts.auth.refresh(this.tokens.refreshToken);
+      this.lastRefreshAt = Date.now();
     } catch (err) {
       if (err instanceof AuthError && this.opts.auth.canReLogin) {
         this.opts.log.warn('Coway refresh token rejected; performing full re-login.');
         this.tokens = await this.opts.auth.login();
+        this.lastRefreshAt = Date.now();
         return;
       }
       throw err;
     }
+  }
+
+  /**
+   * Decide whether a request that got a 401 is worth one retry. If another
+   * request already replaced the token it used, retry with the new one. If
+   * this client refreshed recently, the 401 is a refusal, not an expired
+   * token: report it instead of refreshing again (see MIN_401_REFRESH_GAP_MS).
+   * Otherwise refresh, then retry.
+   */
+  private async recoverFrom401(usedToken: string | undefined): Promise<boolean> {
+    if (this.tokens?.accessToken !== usedToken) return true;
+    if (!this.refreshInFlight && Date.now() - this.lastRefreshAt < MIN_401_REFRESH_GAP_MS) return false;
+    await this.forceRefresh();
+    return true;
   }
 }
 

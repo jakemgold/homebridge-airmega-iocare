@@ -52,10 +52,13 @@ export interface AuthProvider {
    * The password login can; the device flow needs the user to approve again.
    */
   readonly canReLogin: boolean;
+  /** How the plugin signs in, for the login log line. */
+  readonly method: string;
 }
 
 export class PasswordAuth implements AuthProvider {
   readonly canReLogin = true;
+  readonly method = 'with your IoCare+ password';
 
   constructor(private readonly params: LoginParams) {}
 

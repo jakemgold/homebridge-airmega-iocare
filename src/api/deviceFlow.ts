@@ -233,6 +233,7 @@ export async function revokeRefreshToken(
  */
 export class DeviceFlowAuth implements AuthProvider {
   readonly canReLogin = false;
+  readonly method = 'with your linked Coway account';
 
   constructor(private readonly store: SessionStore, private readonly log: Logger) {}
 

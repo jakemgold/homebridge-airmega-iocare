@@ -183,6 +183,7 @@ class DeviceFlowAuth {
     store;
     log;
     canReLogin = false;
+    method = 'with your linked Coway account';
     constructor(store, log) {
         this.store = store;
         this.log = log;
