@@ -18,4 +18,11 @@ export default defineConfig(
       '@typescript-eslint/no-explicit-any': 'warn',
     },
   },
+  {
+    // The settings-page server is plain CommonJS: the Homebridge UI runs it
+    // directly, and @homebridge/plugin-ui-utils 1.x is CommonJS-only.
+    files: ['homebridge-ui/**/*.js'],
+    languageOptions: { sourceType: 'commonjs' },
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
+  },
 );

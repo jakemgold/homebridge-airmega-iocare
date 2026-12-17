@@ -9,11 +9,12 @@
       "name": {
         "title": "Name",
         "type": "string",
-        "default": "Airmega"
+        "default": "Airmega",
+        "description": "Shown in the Homebridge log."
       },
       "username": {
         "title": "IoCare+ Username",
-        "description": "Your IoCare+ login — email address or phone number.",
+        "description": "Your IoCare+ login, an email address or phone number.",
         "type": "string",
         "maxLength": 256
       },
@@ -21,7 +22,8 @@
         "title": "IoCare+ Password",
         "type": "string",
         "maxLength": 256,
-        "x-schema-form": { "type": "password" }
+        "x-schema-form": { "type": "password" },
+        "description": "Your IoCare+ password."
       },
       "skipPasswordChange": {
         "title": "Skip 60-day password change prompt",
@@ -33,7 +35,8 @@
         "title": "Polling interval (seconds)",
         "type": "integer",
         "default": 60,
-        "minimum": 30
+        "minimum": 60,
+        "description": "How often to read each purifier's state. Coway allows at most one read per minute."
       },
       "exposeLight": {
         "title": "Expose LED display as a switch",

@@ -14,7 +14,7 @@ If those sibling repos aren't present, clone them first. They are read-only refe
 ## Architectural decisions (do not relitigate)
 - **Three mutually exclusive Switch services** for Sleep/Eco/Smart presets, bundled on the same AirPurifier accessory (sub-tiles in the Home app). Not slider positions. Not a TV service hack. Not a single fake mode characteristic.
 - **No timer support in v1.** HomeKit has no clean primitive for it and the Coway timer is a convenience, not a core control.
-- **Polling only**, 60s default, configurable, minimum 30s. Coway's API has no push mechanism.
+- **Polling only**, 60s default, configurable, minimum 60s (Coway's IoT team: never read a purifier more than once a minute). Coway's API has no push mechanism.
 - **Strict layer separation:** `src/api/` owns the Coway protocol; `src/accessories/` owns HomeKit. A future Coway API break should only require touching `src/api/`. Don't leak Coway field names or magic strings into the accessory layer.
 - **Dynamic platform plugin**, not accessory plugin. Discover all devices on the user's IoCare+ account from one config block.
 - **HAP services bundled on one accessory**, not split across multiple. The user sees one Airmega tile with sub-controls.

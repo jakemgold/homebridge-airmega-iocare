@@ -1,7 +1,7 @@
 // All Coway URL, parameter, and protocol literals live here — including the
 // control-register vocabulary (Attribute/ModeValue/etc.), which serves BOTH
 // directions: the write path sends these codes as commands, and the read path
-// looks the same keys up in the scraped status block. One table, so the two
+// looks the same keys up in the /status response. One table, so the two
 // sides can't drift.
 // Source: RobertD502/cowayaio, kept in step through v0.2.8 (Oct 2026).
 // OrigamiDream/homebridge-coway is on older endpoints
@@ -19,6 +19,10 @@ export const Endpoint = {
   PLACES: '/com/places',
   AIR: '/air/devices',
   NOTICES: '/com/notices',
+  // Per-device reads under `${DEVICES}/{serial}`: /connection (online or
+  // not), /status (control state and the air quality grade), and /sensor
+  // (particulate readings).
+  DEVICES: '/com/devices',
 
   // OAuth / OIDC
   OAUTH_URL: 'https://id.coway.com/auth/realms/cw-account/protocol/openid-connect/auth',
@@ -26,16 +30,11 @@ export const Endpoint = {
   // r2 login, used by accounts Coway isn't prompting for a password change
   R2_OAUTH_URL: 'https://id.coway.com/r2/authorization/oidc/auth',
   R2_AUTHENTICATE_URL: 'https://id.coway.com/r2/authorization/authenticate-rest',
-
-  // Per-device HTML page (state poll) + secondary JSON proxy (filters / timer)
-  PURIFIER_HTML_BASE: 'https://iocare2.coway.com/en',
-  SECONDARY_BASE: 'https://iocare2.coway.com/api/proxy/api/v1',
 } as const;
 
 export const Parameter = {
   CLIENT_ID: 'cwid-prd-iocare-plus-25MJGcYX',
   CLIENT_NAME: 'IOCARE',
-  APP_VERSION: '2.15.0',
   TIMEZONE: 'America/Kentucky/Louisville',
 } as const;
 
@@ -43,8 +42,26 @@ export const Parameter = {
 // x-xsrf-token header on the credentials POST.
 export const R2_XSRF_COOKIE = 'cwxsrf';
 
+// Coway ID device authorization (OAuth 2.0 Device Authorization Grant, RFC
+// 8628): the user approves the plugin on Coway's own page, so the plugin never
+// holds their password. Endpoint URLs come from the discovery document.
+export const DeviceFlow = {
+  DISCOVERY_URL: 'https://id.coway.com/r2/authorization/.well-known/openid-configuration',
+  // Coway requires exactly this scope; offline_access is what grants a refresh token.
+  SCOPE: 'openid offline_access device',
+  GRANT_TYPE: 'urn:ietf:params:oauth:grant-type:device_code',
+  // Shown on Coway's approval screen; at most 64 characters.
+  DEVICE_NAME: 'Homebridge Airmega',
+} as const;
+
+// The public client_id Coway issued for this plugin is
+// 'ha-plugin-hbai-prd-HQYQ2toI'. It stays empty until Coway allows the
+// purifier status, connection, and sensor reads for it. An empty value
+// switches the device flow off (password login only).
+export const DEVICE_FLOW_CLIENT_ID: string = '';
+
 export const Header = {
-  // Region header sent on JSON-API and scrape calls. Fixed to NUS (North
+  // Region header sent on JSON-API calls. Fixed to NUS (North
   // America) for now, matching cowayaio; the client fetches the account's
   // countryCode at login, so regionalization would derive this from that
   // instead — one constant to change when that day comes.
@@ -55,10 +72,6 @@ export const Header = {
   // Used on JSON API calls.
   COWAY_LANGUAGE: 'en-US,en;q=0.9',
   CONTENT_JSON: 'application/json',
-  // Used on per-device HTML scrape requests.
-  THEME: 'light',
-  CALLING_PAGE: 'product',
-  SOURCE_PATH: 'iOS',
   // Sent on every request. Coway tells IoCare+ clients apart by User-Agent
   // (cowayaio's maintainer arranged this with Coway for Home Assistant
   // traffic), so identify this plugin by name and version rather than
@@ -69,7 +82,7 @@ export const Header = {
 // --- Control registers ---
 // Coway addresses each control via a hex-string "attribute" key. The control
 // endpoint accepts {attributes: {<key>: <value>}, ...}; command values are
-// strings. The scraped status block reports state under the SAME keys but
+// strings. The /status response reports state under the SAME keys but
 // with numeric values, so readers compare via String(value) against the
 // command-value constants below.
 
@@ -107,7 +120,16 @@ export const LightMode = {
   ON: '2',
 } as const;
 
-// Keys inside the scraped sensorInfo attributes block. NOTE: a different
+// Read-only keys in the /status response. Coway's IoT team documented these
+// (Dec 2026): the purifier computes its own air quality grade, 1 (best) to 4
+// (worst), and the same grade drives its indicator light. 0 or a missing key
+// means no grade. The IoCare app prefers the PM10 grade when both exist.
+export const StatusKey = {
+  PM10_GRADE: '000E',
+  PM25_GRADE: '002F',   // only on models that report it
+} as const;
+
+// Keys inside the /sensor response's sensorInfo attributes. NOTE: a different
 // namespace from the control registers above, despite the identical-looking
 // keys — sensor '0001' is PM2.5 while control '0001' is power.
 export const SensorKey = {

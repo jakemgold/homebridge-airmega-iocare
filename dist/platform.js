@@ -1,9 +1,15 @@
 "use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.AirmegaPlatform = void 0;
+const path_1 = __importDefault(require("path"));
 const settings_1 = require("./settings");
 const auth_1 = require("./api/auth");
 const cowayClient_1 = require("./api/cowayClient");
+const deviceFlow_1 = require("./api/deviceFlow");
+const sessionStore_1 = require("./api/sessionStore");
 const airPurifier_1 = require("./accessories/airPurifier");
 // Discovery retry backoff: start at the polling interval (never retry tighter
 // than it), double up to a 15-minute cap. A RateLimitedError waits the full
@@ -29,39 +35,143 @@ class AirmegaPlatform {
     // device under two places.
     wired = new Set();
     discoveryRetryMs = 0; // set in the constructor from pollingInterval
+    sessionStore;
+    // No linked account and no password: show a device-flow code in the log at start-up.
+    needsLink = false;
     constructor(log, config, api) {
         this.log = log;
         this.config = config;
         this.api = api;
         this.Service = api.hap.Service;
         this.Characteristic = api.hap.Characteristic;
-        // Schema enforces minimum 30s but config.json is hand-edited too. Clamp in
-        // code so a misconfigured 0 (or anything below 30) can't tight-loop the
-        // Coway API and rate-limit the account. Coerce through Number so a
+        // Coway's IoT team asks integrations never to poll a purifier more than
+        // once a minute. The schema enforces that minimum, but config.json is
+        // hand-edited too, so clamp in code as well. Coerce through Number so a
         // hand-edited string like "abc" produces NaN, which we then replace with
         // the default — otherwise NaN * 1000 = NaN, and setInterval(fn, NaN)
         // coerces to ~1ms and hammers Coway.
         const rawPoll = Number(config?.pollingInterval);
-        const pollSeconds = Number.isFinite(rawPoll) ? Math.max(30, rawPoll) : settings_1.DEFAULT_POLL_SECONDS;
+        const pollSeconds = Number.isFinite(rawPoll)
+            ? Math.min(settings_1.MAX_POLL_SECONDS, Math.max(settings_1.MIN_POLL_SECONDS, rawPoll))
+            : settings_1.DEFAULT_POLL_SECONDS;
+        if (Number.isFinite(rawPoll) && rawPoll < settings_1.MIN_POLL_SECONDS) {
+            this.log.warn(`pollingInterval ${rawPoll} is below Coway's limit of one poll per minute; using ${settings_1.MIN_POLL_SECONDS} seconds.`);
+        }
+        else if (Number.isFinite(rawPoll) && rawPoll > settings_1.MAX_POLL_SECONDS) {
+            this.log.warn(`pollingInterval ${rawPoll} is above the maximum; using ${settings_1.MAX_POLL_SECONDS} seconds.`);
+        }
         this.pollingInterval = pollSeconds * 1000;
         this.discoveryRetryMs = this.pollingInterval;
-        if (!config?.username || !config?.password) {
+        this.sessionStore = new sessionStore_1.SessionStore(path_1.default.join(api.user.storagePath(), settings_1.PLUGIN_NAME));
+        // A linked Coway account wins over a saved password. The password login
+        // stays as a fallback until Coway retires it.
+        let linked = false;
+        if ((0, deviceFlow_1.deviceFlowAvailable)()) {
+            try {
+                linked = this.sessionStore.hasSession();
+            }
+            catch (err) {
+                // Don't let an unreadable session file stop Homebridge from starting.
+                this.log.warn(`Could not read the Coway sign-in file: ${err instanceof Error ? err.message : String(err)}. ` +
+                    'Using the password login if one is configured.');
+            }
+        }
+        let auth;
+        if (linked) {
+            auth = new deviceFlow_1.DeviceFlowAuth(this.sessionStore, this.log);
+        }
+        else if (config?.username && config?.password) {
+            auth = new auth_1.PasswordAuth({
+                username: config.username,
+                password: config.password,
+                skipPasswordChange: config.skipPasswordChange ?? true,
+                log: this.log,
+            });
+            if ((0, deviceFlow_1.deviceFlowAvailable)()) {
+                this.log.info('Tip: link your Coway account in this plugin\'s settings to use Coway\'s supported sign-in. ' +
+                    'The plugin then no longer needs your password.');
+            }
+        }
+        else if ((0, deviceFlow_1.deviceFlowAvailable)()) {
+            auth = new deviceFlow_1.DeviceFlowAuth(this.sessionStore, this.log);
+            this.needsLink = true;
+        }
+        else {
             this.log.error('Username and password are required.');
             this.configured = false;
             return;
         }
         this.configured = true;
-        this.client = new cowayClient_1.CowayClient({
-            username: config.username,
-            password: config.password,
-            skipPasswordChange: config.skipPasswordChange ?? true,
-            log: this.log,
-        });
-        // The CowayClient now owns the password. Drop our reference so a future
+        this.client = new cowayClient_1.CowayClient({ auth, log: this.log });
+        // The auth provider now owns the password. Drop our reference so a future
         // log of `platform.config` (debug helper, error inspector, etc.) doesn't
         // leak it.
-        config.password = '';
-        this.api.on('didFinishLaunching', () => this.runDiscovery());
+        if (config?.password)
+            config.password = '';
+        this.api.on('didFinishLaunching', () => {
+            if (this.needsLink) {
+                void this.linkFromLog();
+            }
+            else {
+                this.runDiscovery();
+            }
+        });
+    }
+    /**
+     * First-time sign-in without the settings page: log Coway's code, wait for
+     * the user to approve it, then run discovery. One code per start-up; if it
+     * expires, a restart or the settings page starts over.
+     */
+    async linkFromLog() {
+        try {
+            const endpoints = await (0, deviceFlow_1.getEndpoints)(this.log);
+            const code = await (0, deviceFlow_1.requestDeviceAuthorization)(endpoints, this.sessionStore.deviceId(), this.log);
+            this.log.warn(`Link your Coway account: open ${code.verificationUriComplete ?? code.verificationUri} ` +
+                `on your phone, check that Coway shows the code ${code.userCode}, and approve it. ` +
+                `You can also link from this plugin's settings page. The code expires in ` +
+                `${Math.round(code.expiresIn / 60)} minutes.`);
+            const deadline = Date.now() + code.expiresIn * 1000;
+            let interval = code.interval;
+            while (Date.now() < deadline) {
+                await new Promise(resolve => setTimeout(resolve, interval * 1000));
+                if (Date.now() >= deadline)
+                    break;
+                let result;
+                try {
+                    result = await (0, deviceFlow_1.pollForTokens)(endpoints, code.deviceCode, interval);
+                }
+                catch (err) {
+                    // Coway rejected the request itself (a bad client_id, for example):
+                    // asking again until the code expires can't help.
+                    if (err instanceof auth_1.RateLimitedError || err instanceof auth_1.AuthError)
+                        throw err;
+                    // A dropped connection or a Coway hiccup: back off, then the next
+                    // poll is the retry (RFC 8628 section 3.5).
+                    // Never below the interval Coway set, which can exceed the cap.
+                    interval = Math.max(interval, Math.min(interval * 2, deviceFlow_1.MAX_LINK_POLL_INTERVAL_S));
+                    this.log.debug(`Coway sign-in check failed: ${err instanceof Error ? err.message : String(err)}`);
+                    continue;
+                }
+                if (result.status === 'approved') {
+                    this.sessionStore.saveTokens(result.tokens, true);
+                    this.log.info('Coway account linked.');
+                    this.runDiscovery();
+                    return;
+                }
+                if (result.status === 'denied') {
+                    this.log.error('Coway sign-in was declined. Restart Homebridge to try again, or link from the plugin settings.');
+                    return;
+                }
+                if (result.status === 'expired')
+                    break;
+                interval = result.interval;
+            }
+            this.log.error('The Coway sign-in code expired. Restart Homebridge for a new code, or link from the plugin settings.');
+        }
+        catch (err) {
+            this.log.error(`Coway sign-in failed: ${err instanceof Error ? err.message : String(err)}. ` +
+                'Restart Homebridge to try again, or link from the plugin settings.');
+        }
     }
     /**
      * Run discovery, and on failure schedule a retry with backoff. Without the
@@ -76,6 +186,11 @@ class AirmegaPlatform {
             // and .request which include Authorization headers and the login
             // form body (with the password) in their string form.
             const msg = err instanceof Error ? err.message : String(err);
+            if (err instanceof deviceFlow_1.ReauthorizationRequiredError) {
+                // Retrying can't help until the user links the account again.
+                this.log.error(msg);
+                return;
+            }
             const rateLimited = err instanceof auth_1.RateLimitedError;
             const delay = rateLimited ? auth_1.RATE_LIMIT_BACKOFF_MS : this.discoveryRetryMs;
             if (!rateLimited) {

@@ -1,0 +1,161 @@
+<div class="card mb-3">
+  <div class="card-body">
+    <h5 class="card-title">Coway account</h5>
+    <p id="status-text" class="card-text">Checking your Coway sign-in…</p>
+    <!-- Messages show here, not as toasts: Homebridge UI toasts appear over
+         the Save button and block it while the pointer rests on them. -->
+    <div id="notice" class="alert alert-success d-none" role="status"></div>
+
+    <div id="code-panel" class="d-none">
+      <p>
+        On your phone, scan this QR code or open
+        <a id="link" target="_blank" rel="noopener noreferrer"></a>.
+        Sign in to Coway, check that Coway shows the code below, and approve it.
+      </p>
+      <img id="qr" alt="QR code for Coway's approval page" style="width: 180px; height: 180px;">
+      <p class="h3 my-3" id="user-code"></p>
+      <p class="text-muted" id="code-status"></p>
+    </div>
+
+    <button id="link-btn" type="button" class="btn btn-primary d-none">Link Coway account</button>
+    <button id="cancel-btn" type="button" class="btn btn-secondary d-none">Cancel</button>
+    <button id="unlink-btn" type="button" class="btn btn-outline-danger d-none">Unlink Coway account</button>
+  </div>
+</div>
+
+<script>
+  (async () => {
+    const $ = id => document.getElementById(id);
+    const show = (id, visible) => $(id).classList.toggle('d-none', !visible);
+    let pollTimer = null;
+    let expiresAt = 0;
+    // Bumped on every start and cancel. A reply that arrives for an older
+    // attempt must not touch the page or the newer attempt's timer.
+    let attempt = 0;
+
+    function setStatus(text) {
+      $('status-text').textContent = text;
+    }
+
+    function stopPolling() {
+      if (pollTimer) clearTimeout(pollTimer);
+      pollTimer = null;
+    }
+
+    // kind: success, warning, or danger (Bootstrap alert styles).
+    function showNotice(text, kind = 'success') {
+      const el = $('notice');
+      el.textContent = text;
+      el.className = `alert alert-${kind}${text ? '' : ' d-none'}`;
+    }
+
+    function renderIdle(status) {
+      stopPolling();
+      showNotice('');
+      show('code-panel', false);
+      show('cancel-btn', false);
+      if (!status.available) {
+        setStatus('Coway\'s supported sign-in isn\'t available in this version. The plugin signs in with the username and password below.');
+        show('link-btn', false);
+        show('unlink-btn', false);
+      } else if (status.linked) {
+        const when = status.linkedAt
+          ? ` since ${new Date(status.linkedAt).toLocaleDateString(undefined, { dateStyle: 'medium' })}`
+          : '';
+        setStatus(`Your Coway account is linked${when}. The plugin signs in with it and doesn't need your password.`);
+        show('link-btn', false);
+        show('unlink-btn', true);
+      } else {
+        setStatus('Link your Coway account so the plugin can sign in without your password. This is the sign-in Coway built for integrations.');
+        show('link-btn', true);
+        show('unlink-btn', false);
+      }
+    }
+
+    async function refreshStatus() {
+      renderIdle(await homebridge.request('/status'));
+    }
+
+    async function poll(id) {
+      try {
+        const result = await homebridge.request('/link/poll');
+        if (id !== attempt) return;
+        if (result.status === 'pending') {
+          const minutes = Math.max(0, Math.ceil((expiresAt - Date.now()) / 60000));
+          $('code-status').textContent = `Waiting for your approval. The code expires in about ${minutes} minute(s).`;
+          pollTimer = setTimeout(() => poll(id), result.interval * 1000);
+          return;
+        }
+        if (result.status === 'approved') {
+          await refreshStatus();
+          showNotice('Linked. Restart Homebridge to start using it. The link is saved already, so you don\'t need to click Save.');
+          return;
+        }
+        await refreshStatus();
+        if (result.status === 'denied') {
+          showNotice('Coway sign-in was declined.', 'warning');
+        } else if (result.status === 'expired') {
+          showNotice('The code expired before it was approved. Select Link Coway account to get a new one.', 'warning');
+        }
+      } catch (err) {
+        if (id !== attempt) return;
+        await refreshStatus();
+        showNotice(err.message || String(err), 'danger');
+      }
+    }
+
+    $('link-btn').addEventListener('click', async () => {
+      homebridge.showSpinner();
+      showNotice('');
+      const id = ++attempt;
+      try {
+        const code = await homebridge.request('/link/start');
+        if (id !== attempt) return;
+        expiresAt = Date.now() + code.expiresIn * 1000;
+        $('link').textContent = code.link;
+        $('link').href = code.link;
+        $('qr').src = code.qrImage;
+        $('user-code').textContent = code.userCode;
+        $('code-status').textContent = 'Waiting for your approval.';
+        setStatus('Approve this plugin on Coway\'s page.');
+        show('code-panel', true);
+        show('link-btn', false);
+        show('cancel-btn', true);
+        pollTimer = setTimeout(() => poll(id), code.interval * 1000);
+      } catch (err) {
+        showNotice(err.message || String(err), 'danger');
+      } finally {
+        homebridge.hideSpinner();
+      }
+    });
+
+    $('cancel-btn').addEventListener('click', async () => {
+      attempt++;
+      stopPolling();
+      await homebridge.request('/link/cancel');
+      await refreshStatus();
+    });
+
+    $('unlink-btn').addEventListener('click', async () => {
+      homebridge.showSpinner();
+      showNotice('');
+      try {
+        await homebridge.request('/unlink');
+        await refreshStatus();
+        showNotice('Unlinked. Restart Homebridge to apply the change. After that, the plugin signs in with your username and password, if you entered them below.');
+      } catch (err) {
+        showNotice(err.message || String(err), 'danger');
+      } finally {
+        homebridge.hideSpinner();
+      }
+    });
+
+    homebridge.showSchemaForm();
+    try {
+      await refreshStatus();
+    } catch (err) {
+      setStatus('Could not check your Coway sign-in.');
+      showNotice(err.message || String(err), 'danger');
+    }
+  })();
+</script>

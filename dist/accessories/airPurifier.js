@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.AirPurifierAccessory = void 0;
+const settings_1 = require("../settings");
 const endpoints_1 = require("../api/endpoints");
 const deviceCodes_1 = require("./deviceCodes");
 const PRESETS = [
@@ -9,13 +10,11 @@ const PRESETS = [
     { key: 'smart', subtype: 'preset-smart', display: 'Smart', modeValue: endpoints_1.ModeValue.RAPID, apiMode: 'rapid' },
 ];
 const LIGHT_SUBTYPE = 'led';
-// HAP requires FirmwareRevision to be a dotted numeric string (e.g. '1.0.6').
-// Anything that doesn't match raises a "not a valid value" warning and the
-// characteristic falls back to its default — so we validate before pushing.
-const FIRMWARE_REVISION_RE = /^\d+(\.\d+){0,2}$/;
-// Used until the first state poll lands a real value, and as a defensive
-// fallback if Coway ever returns a non-numeric MCU string.
-const FIRMWARE_REVISION_FALLBACK = '0.0.0';
+// Coway's API doesn't report the purifier's firmware version, so Apple Home's
+// Firmware field shows the plugin version instead. That tells a user which
+// release they run when they report a problem. HAP requires a dotted numeric
+// string (e.g. '1.2.0'), so a prerelease suffix like '-beta.1' is dropped.
+const FIRMWARE_REVISION = settings_1.PLUGIN_VERSION.match(/^\d+(\.\d+){0,2}/)?.[0] ?? '0.0.0';
 // Coalesce rapid-fire characteristic writes (Apple Home spams them when the
 // user drags a slider) and only fire the latest value once the user pauses.
 // 250ms is short enough that the user perceives the action as immediate but
@@ -48,9 +47,11 @@ class AirPurifierAccessory {
     accessoryInfo;
     presetServices = new Map();
     lightService;
-    lastFirmwareRevision;
     fanSpeedDebouncer;
     state;
+    // False while Coway reports the purifier offline; Apple Home then shows
+    // "No Response" instead of the last known state.
+    online = true;
     pollHandle;
     presetExitHandle;
     refreshing = false;
@@ -77,6 +78,10 @@ class AirPurifierAccessory {
                 `Please file an issue with this productModel string so a capability row can be added.`);
         }
         this.fanSpeedDebouncer = new Debouncer(SETTER_DEBOUNCE_MS, async (speed) => {
+            // The write was accepted while online, but the purifier went offline
+            // before the slider settled: don't send a command it can't receive.
+            if (!this.online)
+                return;
             try {
                 this.commandEpoch++;
                 await this.platform.client.sendCommand(this.device, endpoints_1.Attribute.FAN_SPEED, String(speed));
@@ -91,18 +96,8 @@ class AirPurifierAccessory {
         this.accessoryInfo
             .setCharacteristic(C.Manufacturer, 'Coway')
             .setCharacteristic(C.Model, this.device.productModel ?? this.device.model)
-            .setCharacteristic(C.SerialNumber, this.device.serial ?? this.device.deviceId);
-        // Preserve a firmware version restored from the accessory cache rather
-        // than stomping it back to the fallback on every restart — the real value
-        // only returns with the first successful poll, which a Coway outage at
-        // boot can postpone indefinitely.
-        const cachedFw = this.accessoryInfo.getCharacteristic(C.FirmwareRevision).value;
-        if (typeof cachedFw === 'string' && FIRMWARE_REVISION_RE.test(cachedFw)) {
-            this.lastFirmwareRevision = cachedFw;
-        }
-        else {
-            this.accessoryInfo.setCharacteristic(C.FirmwareRevision, FIRMWARE_REVISION_FALLBACK);
-        }
+            .setCharacteristic(C.SerialNumber, this.device.serial ?? this.device.deviceId)
+            .setCharacteristic(C.FirmwareRevision, FIRMWARE_REVISION);
         this.purifier = accessory.getService(S.AirPurifier) ?? accessory.addService(S.AirPurifier);
         this.setServiceName(this.purifier, this.device.name);
         // Mark the AirPurifier as the primary service so Apple Home shows the
@@ -110,22 +105,22 @@ class AirPurifierAccessory {
         // as sub-tiles.
         this.purifier.setPrimaryService(true);
         this.purifier.getCharacteristic(C.Active)
-            .onGet(() => this.state?.power ? 1 : 0)
+            .onGet(() => this.ifOnline(() => this.state?.power ? 1 : 0))
             .onSet(this.guardCommand('power', v => this.handlePowerSet(v)));
         this.purifier.getCharacteristic(C.CurrentAirPurifierState)
-            .onGet(() => this.state?.power ? 2 : 0); // 2 = purifying, 0 = inactive
+            .onGet(() => this.ifOnline(() => this.state?.power ? 2 : 0)); // 2 = purifying, 0 = inactive
         this.purifier.getCharacteristic(C.TargetAirPurifierState)
-            .onGet(() => this.isAutoForUser(this.state?.mode) ? 1 : 0)
+            .onGet(() => this.ifOnline(() => this.isAutoForUser(this.state?.mode) ? 1 : 0))
             .onSet(this.guardCommand('mode', v => this.handleTargetStateSet(v)));
         this.purifier.getCharacteristic(C.RotationSpeed)
             .setProps({ minStep: 100 / 3 })
-            .onGet(() => this.fanSpeedToHomeKit(this.state?.fanSpeed ?? 1))
+            .onGet(() => this.ifOnline(() => this.fanSpeedToHomeKit(this.state?.fanSpeed ?? 1)))
             .onSet(this.guardCommand('fan speed', v => this.handleRotationSpeedSet(v)));
         this.airQuality = accessory.getService(S.AirQualitySensor)
             ?? accessory.addService(S.AirQualitySensor);
         this.setServiceName(this.airQuality, 'Air Quality');
         this.airQuality.getCharacteristic(C.AirQuality)
-            .onGet(() => this.state?.airQuality ?? 0);
+            .onGet(() => this.ifOnline(() => this.state?.airQuality ?? 0));
         // Per-model PM gating. The AirQualitySensor service template includes
         // PM2_5Density and PM10Density as optional characteristics — once we've
         // ever called updateCharacteristic on them, they stick on the cached
@@ -155,7 +150,7 @@ class AirPurifierAccessory {
                 ?? accessory.addService(S.Switch, preset.display, preset.subtype);
             this.setServiceName(svc, preset.display);
             svc.getCharacteristic(C.On)
-                .onGet(() => this.state?.mode === preset.apiMode)
+                .onGet(() => this.ifOnline(() => this.state?.mode === preset.apiMode))
                 .onSet(this.guardCommand(`${preset.display} preset`, v => this.handlePresetSet(preset, v)));
             this.presetServices.set(preset.key, svc);
         }
@@ -170,7 +165,7 @@ class AirPurifierAccessory {
                 ?? accessory.addService(S.Switch, 'Display Light', LIGHT_SUBTYPE);
             this.setServiceName(this.lightService, 'Display Light');
             this.lightService.getCharacteristic(C.On)
-                .onGet(() => this.state?.lightOn ?? false)
+                .onGet(() => this.ifOnline(() => this.state?.lightOn ?? false))
                 .onSet(this.guardCommand('Display Light', v => this.handleLightSet(v)));
         }
         else {
@@ -315,6 +310,8 @@ class AirPurifierAccessory {
             // the HomeKit switch reads off.
             if (this.state && this.state.mode !== preset.apiMode)
                 return;
+            if (!this.online)
+                return;
             // Detached timer: a rejection here would crash Homebridge, so catch it.
             this.exitPresetToAuto().catch(err => this.platform.log.warn(`${this.device.name}: exit-preset command failed: ` +
                 `${err instanceof Error ? err.message : String(err)}`));
@@ -343,13 +340,27 @@ class AirPurifierAccessory {
     }
     // --- polling ---
     startPolling() {
-        // Log only the message — bare Error objects from axios may carry config
-        // and request properties that contain Authorization headers or the login
-        // form body in their stringified form.
-        this.refresh().catch(e => this.platform.log.warn(`${this.device.name}: initial refresh failed: ${e instanceof Error ? e.message : String(e)}`));
-        this.pollHandle = setInterval(() => {
-            this.refresh().catch(e => this.notePollFailure(e));
-        }, this.pollingInterval);
+        const poll = async (first) => {
+            try {
+                await this.refresh();
+            }
+            catch (e) {
+                // Log only the message — bare Error objects from axios may carry
+                // config and request properties that contain Authorization headers or
+                // the login form body in their stringified form.
+                if (first) {
+                    this.platform.log.warn(`${this.device.name}: initial refresh failed: ${e instanceof Error ? e.message : String(e)}`);
+                }
+                else {
+                    this.notePollFailure(e);
+                }
+            }
+            // The next poll starts a full interval after this one finished, not
+            // after it started. A fixed timer let a slow poll and a fast one read
+            // the purifier less than a minute apart, past Coway's limit.
+            this.pollHandle = setTimeout(() => void poll(false), this.pollingInterval);
+        };
+        void poll(true);
     }
     /**
      * Log a poll failure. One-off failures are routine (a 5xx, a timeout) and
@@ -374,9 +385,8 @@ class AirPurifierAccessory {
             this.platform.log.debug(`${this.device.name}: skipping poll while Coway rate-limits the account`);
             return;
         }
-        // Guard against overlapping polls: a slow Coway response (3 round-trips,
-        // up to ~75s with worst-case retries) can outlast the polling interval,
-        // and unguarded setInterval would queue successors on top.
+        // Guard against overlapping polls. The poll loop already waits for each
+        // poll to finish; this keeps any future caller from starting a second.
         if (this.refreshing) {
             this.platform.log.debug(`${this.device.name}: skipping poll, prior refresh still in flight`);
             return;
@@ -384,13 +394,40 @@ class AirPurifierAccessory {
         this.refreshing = true;
         try {
             const epochAtFetch = this.commandEpoch;
-            const snapshot = await this.platform.client.getDeviceState(this.device);
+            const snapshot = await this.platform.client.getDeviceState(this.device, {
+                withSensors: this.pmCaps.pm10 || this.pmCaps.pm25,
+            });
             // Coway responded — the outage (if any) is over, whether or not we
             // adopt this particular snapshot below.
             if (this.consecutivePollFailures >= POLL_FAILURE_WARN_THRESHOLD) {
                 this.platform.log.info(`${this.device.name}: polling recovered after ${this.consecutivePollFailures} failures.`);
             }
             this.consecutivePollFailures = 0;
+            // Connection state is current even when the control state below is
+            // stale, so apply it first.
+            if (!snapshot.online) {
+                if (this.online) {
+                    this.online = false;
+                    this.platform.log.info(`${this.device.name}: Coway reports the purifier offline; Apple Home shows No Response until it reconnects.`);
+                    this.setLiveCharacteristicsError();
+                    this.fanSpeedDebouncer.cancel();
+                    this.cancelPresetExit();
+                }
+                return;
+            }
+            if (!this.online) {
+                this.online = true;
+                this.platform.log.info(`${this.device.name}: the purifier is back online.`);
+                this.clearLiveCharacteristicsError();
+            }
+            if (snapshot.particulateRefused && (this.pmCaps.pm10 || this.pmCaps.pm25)) {
+                // Without readings, HomeKit would show the characteristics' default
+                // of 0 µg/m³ as if it were measured.
+                this.pmCaps = { pm10: false, pm25: false };
+                const C = this.platform.Characteristic;
+                this.applyPmCharacteristic(C.PM2_5Density, false);
+                this.applyPmCharacteristic(C.PM10Density, false);
+            }
             if (epochAtFetch !== this.commandEpoch) {
                 // A user command was initiated while this poll was in flight, so the
                 // snapshot predates it. Adopting it would overwrite the optimistic
@@ -399,7 +436,7 @@ class AirPurifierAccessory {
                 this.platform.log.debug(`${this.device.name}: discarding poll snapshot fetched before a command`);
                 return;
             }
-            this.state = snapshot;
+            this.state = snapshot.state;
             this.pushUpdates();
         }
         finally {
@@ -440,21 +477,6 @@ class AirPurifierAccessory {
             svc?.updateCharacteristic(C.On, this.state.mode === preset.apiMode);
         }
         this.lightService?.updateCharacteristic(C.On, this.state.lightOn);
-        this.pushFirmwareRevision(this.state.mcuVersion);
-    }
-    /**
-     * Update the AccessoryInformation FirmwareRevision when Coway returns a
-     * dotted-numeric MCU version. Skipped silently if the value doesn't match
-     * HAP's required format, since pushing a non-conforming string would only
-     * earn a warning and a revert to the default.
-     */
-    pushFirmwareRevision(mcuVersion) {
-        if (!mcuVersion || !FIRMWARE_REVISION_RE.test(mcuVersion))
-            return;
-        if (mcuVersion === this.lastFirmwareRevision)
-            return;
-        this.accessoryInfo.updateCharacteristic(this.platform.Characteristic.FirmwareRevision, mcuVersion);
-        this.lastFirmwareRevision = mcuVersion;
     }
     clearAllPresets() {
         const C = this.platform.Characteristic;
@@ -463,14 +485,65 @@ class AirPurifierAccessory {
         }
     }
     // --- helpers ---
+    /** Read handler wrapper: while offline, reads fail and Apple Home shows No Response. */
+    ifOnline(read) {
+        if (!this.online) {
+            const { HapStatusError, HAPStatus } = this.platform.api.hap;
+            throw new HapStatusError(-70402 /* HAPStatus.SERVICE_COMMUNICATION_FAILURE */);
+        }
+        return read();
+    }
+    /**
+     * Every value characteristic this accessory reports, skipping the names.
+     * Read from the services as they are, so an optional characteristic this
+     * model doesn't expose (PM10 on the 400S) is never added back.
+     */
+    liveCharacteristics() {
+        const C = this.platform.Characteristic;
+        const nameUuids = new Set([C.Name.UUID, C.ConfiguredName.UUID]);
+        const services = [
+            this.purifier, this.airQuality, this.preFilter, this.max2Filter,
+            ...this.presetServices.values(),
+            ...(this.lightService ? [this.lightService] : []),
+        ];
+        return services.flatMap(svc => svc.characteristics.filter(c => !nameUuids.has(c.UUID)));
+    }
+    /**
+     * Mark every value as failed so Apple Home shows No Response. Reads of
+     * characteristics with an onGet handler fail through ifOnline; the others
+     * keep this error until a real value replaces it.
+     */
+    setLiveCharacteristicsError() {
+        const { HapStatusError, HAPStatus } = this.platform.api.hap;
+        for (const c of this.liveCharacteristics()) {
+            c.updateValue(new HapStatusError(-70402 /* HAPStatus.SERVICE_COMMUNICATION_FAILURE */));
+        }
+    }
+    /**
+     * Clear the offline error, restoring each characteristic's last value.
+     * pushUpdates skips values Coway didn't return (filter life, PM), and those
+     * would otherwise stay failed.
+     */
+    clearLiveCharacteristicsError() {
+        for (const c of this.liveCharacteristics()) {
+            if (c.statusCode !== 0)
+                c.updateValue(c.value);
+        }
+    }
     /**
      * Wrap a characteristic set handler so a failed command logs one line and
      * fails the write with HAP's communication-failure status. A plain error
      * escaping a set handler makes HAP log it as an unhandled error with a full
-     * stack trace.
+     * stack trace. While the purifier is offline, writes fail before anything
+     * changes: an automation or Siri can still send them.
      */
     guardCommand(label, handler) {
         return async (value) => {
+            if (!this.online) {
+                this.platform.log.debug(`${this.device.name}: ${label} command ignored while the purifier is offline`);
+                const { HapStatusError, HAPStatus } = this.platform.api.hap;
+                throw new HapStatusError(-70402 /* HAPStatus.SERVICE_COMMUNICATION_FAILURE */);
+            }
             try {
                 await handler(value);
             }

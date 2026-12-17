@@ -1,17 +1,17 @@
 import { AxiosRequestConfig, AxiosResponse } from 'axios';
 import { Logger } from 'homebridge';
 
-// Cap any single response we accept from Coway. The purifier status page is
-// the largest legitimate response (~470 KB decompressed), so 8 MB leaves room
-// for the page to keep growing while still preventing a misbehaving or
-// hostile response from OOM-ing the Homebridge process via axios's response
-// buffer.
+// Cap any single response we accept from Coway. Every legitimate response is
+// far smaller; the cap stops a misbehaving or hostile response from OOM-ing
+// the Homebridge process via axios's response buffer.
 export const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 
 // Retry parameters for transient failures: 5xx responses and network-level
 // errors (timeout, connection reset, DNS — the same outage often surfaces
 // both ways). Cap at 5 attempts per HANDOFF.md; beyond that, surface a
-// warn-level log and let the next polling cycle naturally retry.
+// warn-level log and let the next polling cycle naturally retry. Purifier
+// reads pass a limit of 1 instead: Coway asks for at most one read per
+// purifier per minute, so for them the next poll is the retry.
 //
 // 429 is deliberately NOT retried here. Re-hitting an endpoint that is
 // actively rate-limiting us within seconds deepens the throttle (Coway's own
@@ -39,6 +39,23 @@ export function baseRequestConfig(): AxiosRequestConfig {
 }
 
 /**
+ * A `beforeRedirect` hook for POSTs whose body carries a password. A 307 or
+ * 308 resends the body to the new location, so refuse one that leaves
+ * Coway's domain. Coway's own sign-in redirects stay on coway.com, and a 302
+ * or 303 turns the POST into a GET without the body.
+ */
+export function refuseOffsiteBodyRedirect(
+  options: Record<string, unknown>,
+  response: { statusCode: number },
+): void {
+  if (response.statusCode !== 307 && response.statusCode !== 308) return;
+  const host = String(options.hostname ?? '').toLowerCase();
+  if (host !== 'coway.com' && !host.endsWith('.coway.com')) {
+    throw new Error(`Coway sign-in redirected to ${host || 'an unknown host'}; refusing to resend the password there.`);
+  }
+}
+
+/**
  * Run an axios call with exponential backoff on transient failures: 5xx
  * responses and network-level errors. Stops after RETRY_MAX_ATTEMPTS or as
  * soon as the response looks final (2xx, or any 4xx including 429 — see the
@@ -51,11 +68,12 @@ export async function withRetry<T = unknown>(
   attempt: () => Promise<AxiosResponse<T>>,
   log: Logger,
   context: string,
+  maxAttempts = RETRY_MAX_ATTEMPTS,
 ): Promise<AxiosResponse<T>> {
   let delay = RETRY_INITIAL_DELAY_MS;
   let last: AxiosResponse<T> | undefined;
   let lastErr: unknown;
-  for (let i = 1; i <= RETRY_MAX_ATTEMPTS; i++) {
+  for (let i = 1; i <= maxAttempts; i++) {
     let failure: string;
     try {
       last = await attempt();
@@ -75,22 +93,25 @@ export async function withRetry<T = unknown>(
       // header or a form body.
       failure = err instanceof Error ? err.message : String(err);
     }
-    if (i === RETRY_MAX_ATTEMPTS) break;
+    if (i === maxAttempts) break;
     // Add jitter so multiple devices polling on the same interval don't all
     // re-hit Coway in lockstep when it returns a 5xx wave.
     const jitter = Math.random() * 500;
     log.debug(
       `Coway ${context}: ${failure}, retrying in ${Math.round((delay + jitter) / 100) / 10}s ` +
-      `(attempt ${i + 1}/${RETRY_MAX_ATTEMPTS}).`,
+      `(attempt ${i + 1}/${maxAttempts}).`,
     );
     await sleep(delay + jitter);
     delay = Math.min(delay * 2, RETRY_MAX_DELAY_MS);
   }
+  // A single-attempt caller handles and logs its own failure: a one-off
+  // failed poll is routine and shouldn't warn.
+  const giveUp = (m: string): void => (maxAttempts > 1 ? log.warn(m) : log.debug(m));
   if (last === undefined) {
-    log.warn(`Coway ${context}: gave up after ${RETRY_MAX_ATTEMPTS} attempts (network errors).`);
+    giveUp(`Coway ${context}: gave up after ${maxAttempts} attempt(s) (network errors).`);
     throw lastErr;
   }
-  log.warn(`Coway ${context}: gave up after ${RETRY_MAX_ATTEMPTS} attempts (last status ${last.status}).`);
+  giveUp(`Coway ${context}: gave up after ${maxAttempts} attempt(s) (last status ${last.status}).`);
   return last;
 }
 

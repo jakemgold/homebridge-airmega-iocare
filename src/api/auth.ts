@@ -3,7 +3,7 @@ import { Logger } from 'homebridge';
 import { URL, URLSearchParams } from 'url';
 
 import { Endpoint, Parameter, Header, ErrorMessage, R2_XSRF_COOKIE } from './endpoints';
-import { baseRequestConfig, withRetry } from './http';
+import { baseRequestConfig, refuseOffsiteBodyRedirect, withRetry } from './http';
 import { redactBody, maskEmail } from './redact';
 
 export interface AuthTokens {
@@ -27,7 +27,7 @@ const ACCESS_TOKEN_TTL_MS = 60 * 60 * 1000;
 // either the user's password (form action URL) or read an auth code (final
 // redirect URL) against them. Both URLs must live on a Coway host — anything
 // else is either a Coway HTML change we should fail on or a hostile response.
-const COWAY_AUTH_HOST = 'id.coway.com';
+export const COWAY_AUTH_HOST = 'id.coway.com';
 const COWAY_BRIDGE_HOST = 'iocare-redirect.iotsvc.coway.com';
 
 export class AuthError extends Error {}
@@ -37,6 +37,39 @@ export class RateLimitedError extends Error {}
 // How long to stay away after a RateLimitedError: the full hour Coway's own
 // error message asks for. Retrying sooner deepens the block.
 export const RATE_LIMIT_BACKOFF_MS = 60 * 60 * 1000;
+
+/**
+ * How the client obtains and renews Coway tokens: the password login below,
+ * or Coway's device authorization (see deviceFlow.ts).
+ */
+export interface AuthProvider {
+  /** Tokens for a new session. */
+  login(): Promise<AuthTokens>;
+  /** New tokens from the current refresh token. */
+  refresh(refreshToken: string): Promise<AuthTokens>;
+  /**
+   * Whether login() can recover a rejected refresh token without the user.
+   * The password login can; the device flow needs the user to approve again.
+   */
+  readonly canReLogin: boolean;
+  /** How the plugin signs in, for the login log line. */
+  readonly method: string;
+}
+
+export class PasswordAuth implements AuthProvider {
+  readonly canReLogin = true;
+  readonly method = 'with your IoCare+ password';
+
+  constructor(private readonly params: LoginParams) {}
+
+  login(): Promise<AuthTokens> {
+    return performLogin(this.params);
+  }
+
+  refresh(refreshToken: string): Promise<AuthTokens> {
+    return refreshAccessToken(refreshToken, this.params.log);
+  }
+}
 
 /**
  * Run the IoCare+ OAuth-style login flow:
@@ -187,6 +220,7 @@ async function submitCredentials(
         'cookie': cookies,
       },
       maxRedirects: 5,
+      beforeRedirect: refuseOffsiteBodyRedirect,
       ...baseRequestConfig(),
     }),
     params.log,
@@ -309,6 +343,7 @@ async function authenticateViaR2(params: LoginParams): Promise<string> {
           'x-xsrf-token': xsrfToken,
           ...(cookieHeader ? { cookie: cookieHeader } : {}),
         },
+        beforeRedirect: refuseOffsiteBodyRedirect,
         ...baseRequestConfig(),
       },
     ),
@@ -511,7 +546,7 @@ async function exchangeCodeForTokens(authCode: string, log: Logger): Promise<Aut
  * a defense-in-depth gap in case Coway's auth pages are ever compromised or
  * the response is tampered with at the TLS boundary.
  */
-function assertCowayHost(rawUrl: string, expectedHost: string, context: string): void {
+export function assertCowayHost(rawUrl: string, expectedHost: string, context: string): void {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
