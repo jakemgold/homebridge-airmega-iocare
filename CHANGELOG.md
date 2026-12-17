@@ -4,7 +4,9 @@ All notable changes to `homebridge-airmega-iocare` are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.2.0] — 2026-12-16
+
+Purifier status now comes from Coway's status API, and Apple Home shows No Response while a purifier is offline. No configuration changes are needed.
 
 ### Added
 - Apple Home shows No Response while the purifier is offline, for example when it's unplugged or off Wi-Fi. The plugin used to keep showing the last known state, which looked current. It now checks the purifier's connection the same way Coway's app does.
