@@ -19,9 +19,9 @@
     <img alt="License" src="https://img.shields.io/badge/license-MIT-blue.svg">
   </a>
   <a href="https://nodejs.org">
-    <img alt="Node" src="https://img.shields.io/badge/node-%3E%3D18.20.4-green.svg">
+    <img alt="Node" src="https://img.shields.io/badge/node-20%20%7C%2022%20%7C%2024%20%7C%2026-green.svg">
   </a>
-  <img alt="Homebridge" src="https://img.shields.io/badge/homebridge-%5E1.8%20%7C%7C%20%5E2.0--beta-blueviolet.svg">
+  <img alt="Homebridge" src="https://img.shields.io/badge/homebridge-1.8%2B%20%7C%202.x-blueviolet.svg">
 </p>
 
 ---
@@ -47,7 +47,7 @@ State refreshes on a configurable polling interval (default 60s). HomeKit reflec
   <img src="https://raw.githubusercontent.com/jakemgold/homebridge-airmega-iocare/main/docs/screenshots/home-preset-tiles.png" width="280" alt="Display Light and Eco preset sub-tiles in Apple Home">
 </p>
 <p align="center">
-  <em>Long-pressing the Airmega tile in Apple Home: the purifier itself with Auto/Manual picker, plus sub-tiles for the Display Light and the active Eco preset.</em>
+  <em>Long-pressing the Airmega tile in Apple Home: the purifier itself with Auto/Manual picker, plus sub-tiles for the Display Light and a preset. These screenshots are from an early version. The 400S now shows only the Sleep preset.</em>
 </p>
 
 ## Supported models
@@ -124,7 +124,7 @@ The `sudo env "PATH=..."` prefix is required on the official Homebridge Raspberr
 To pin a branch:
 
 ```sh
-sudo env "PATH=/opt/homebridge/bin:$PATH" npm install --prefix /var/lib/homebridge git+https://github.com/jakemgold/homebridge-airmega-iocare.git#dev
+sudo env "PATH=/opt/homebridge/bin:$PATH" npm install --prefix /var/lib/homebridge git+https://github.com/jakemgold/homebridge-airmega-iocare.git#branch-name
 ```
 
 ## Signing in
@@ -181,13 +181,13 @@ The Homebridge UI Settings form drives this for you, but the underlying `config.
 
 ## Strongly recommended: enable child-bridge mode
 
-Once the plugin is installed, go to **Bridge Settings** on the plugin tile and toggle **Child Bridge** on. This runs the plugin in its own process, so a Coway API outage or a plugin crash can't take down the rest of HomeKit. Without it, an Airmega plugin failure restart-loops the entire Homebridge instance — every accessory tied to it goes "no response" until the loop resolves.
+Once the plugin is installed, open the menu (⋮) on the plugin tile and choose **Set Up Child Bridge**. This runs the plugin in its own process, so a Coway API outage or a plugin crash can't take down the rest of HomeKit. Without it, an Airmega plugin failure restart-loops the entire Homebridge instance — every accessory tied to it goes "no response" until the loop resolves.
 
 ## Known limitations
 
 - **Filter percentages aren't visible in Apple's stock Home app.** HomeKit defines filter-life and filter-change indicators, but the Home app's UI only renders a yellow "needs attention" badge when life drops below the threshold (we set 10%) — it doesn't show numeric percentages anywhere. For visible filter % you can use a third-party HomeKit client like [Eve](https://www.evehome.com/en/eve-app) or Controller for HomeKit, or check the IoCare+ app. Both filters are exposed and both will trigger the "Replace Filter" prompt when due.
 - **Polling, not push.** Coway's API has no push mechanism, so changes you make via the unit itself or the IoCare+ app will take up to one polling cycle to reflect in HomeKit. The default and minimum is 60 seconds, because Coway asks integrations not to read a purifier more than once a minute.
-- **No timer support.** The IoCare+ app's "off timer" feature isn't exposed in v1. HomeKit has no clean primitive for arbitrary-duration timers, and we recommend using HomeKit Automations instead.
+- **No timer support.** The IoCare+ app's "off timer" feature isn't exposed. HomeKit has no clean primitive for arbitrary-duration timers, and we recommend using HomeKit Automations instead.
 - **Display Light requires the unit to be powered on.** Per Coway's behavior, sending a light command while the purifier is off is a no-op. The plugin guards against it.
 - **Korean error strings.** Coway's API uses Korean error messages internally even on US-region accounts. The plugin logs them as Coway sends them, so some messages may look surprising.
 
@@ -236,7 +236,7 @@ Apple Home aggressively caches accessory metadata per pairing. If sub-tiles show
 
 This plugin would not exist without the prior work of:
 
-- [**RobertD502/cowayaio**](https://github.com/RobertD502/cowayaio) — the standalone Python client for the IoCare+ API. Source of truth for endpoints, auth flow, and command codes.
+- [**RobertD502/cowayaio**](https://github.com/RobertD502/cowayaio) — the standalone Python client for the IoCare+ API. The source for the command codes and most of the endpoints.
 - [**RobertD502/home-assistant-iocare**](https://github.com/RobertD502/home-assistant-iocare) — the Home Assistant integration that consumes `cowayaio`. Useful reference for how raw API state maps to user-facing concepts.
 - [**OrigamiDream/homebridge-coway**](https://github.com/OrigamiDream/homebridge-coway) — an earlier TypeScript Homebridge plugin for a different Coway model. It informed the password login in versions before 2.0.
 
@@ -253,7 +253,7 @@ Open an issue at [github.com/jakemgold/homebridge-airmega-iocare/issues](https:/
 
 ## Disclaimer
 
-This plugin is not affiliated with, endorsed by, or supported by Coway. "Coway" and "Airmega" are trademarks of their respective owners; they're used here to describe compatibility only. The IoCare+ API is undocumented and may change at any time without notice.
+This plugin is not affiliated with, endorsed by, or supported by Coway. "Coway" and "Airmega" are trademarks of their respective owners; they're used here to describe compatibility only. The IoCare+ API has no public documentation and may change at any time without notice.
 
 ## License
 

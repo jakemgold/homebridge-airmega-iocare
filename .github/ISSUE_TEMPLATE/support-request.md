@@ -21,14 +21,17 @@ Show the Homebridge logs here, remove any sensitive information.
 **Plugin Config:**
 
 ```json
-Show your Homebridge config.json here, remove any sensitive information.
+Show the plugin's block from your Homebridge config.json here, remove any sensitive information.
 ```
+
+<!-- If you used version 1.x, remove the leftover "username" and "password" lines. Never share the coway-session.json file. -->
 
 **Screenshots:**
 <!-- If applicable, add screenshots to help explain your problem. -->
 
 **Environment:**
 
+* **Purifier Model**: <!-- 400S / 300S / 250S / MightyS / IconS -->
 * **Plugin Version**:
 * **Homebridge Version**: <!-- homebridge -V -->
 * **Node.js Version**: <!-- node -v -->

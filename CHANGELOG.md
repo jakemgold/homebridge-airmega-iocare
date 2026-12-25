@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [2.0.0] — 2026-12-24
 
-**This update needs one step from you.** Coway no longer accepts password sign-in from integrations, so earlier versions can't sign in anymore. After you update, open the menu (⋮) on the plugin tile, choose **Plugin Config**, click **Link Coway account**, approve the plugin on Coway's page, click **Save**, and restart Homebridge. Your accessories, rooms, scenes, and automations stay as they are. See [Updating from version 1.x](README.md#updating-from-version-1x).
+**This update needs one step from you.** Coway no longer accepts password sign-in from integrations, so earlier versions can't sign in anymore. After you update, open the menu (⋮) on the plugin tile, choose **Plugin Config**, click **Link Coway account**, approve the plugin on Coway's page, click **Save**, and restart Homebridge. Your accessories, rooms, scenes, and automations stay as they are. See [Updating from version 1.x](https://github.com/jakemgold/homebridge-airmega-iocare#updating-from-version-1x).
 
 ### Added
 - **Coway's supported sign-in.** You link your Coway account once from the plugin's settings page, by QR code or link, and the plugin never sees your password. A link lasts up to a year. Without the Homebridge UI, the plugin prints the link and a code in the log.

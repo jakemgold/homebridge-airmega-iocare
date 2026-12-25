@@ -18,7 +18,7 @@ Use the feature-request issue template. The plugin is intentionally focused on w
 
 ## Out of scope
 
-These are intentional v1 limitations:
+These limitations are intentional:
 
 - **Timer support.** HomeKit has no clean primitive for arbitrary-duration timers; the IoCare+ app's off-timer is a convenience, not a core control. Use HomeKit Automations instead.
 - **Pre-filter wash-frequency configuration.** Configurable in the IoCare+ app, but not via HomeKit.
@@ -47,11 +47,15 @@ These are intentional v1 limitations:
 
 ## Releasing (maintainer only)
 
-1. Bump `version` in `package.json`.
-2. Run `npm run build`, commit `src/` + `dist/` + `package.json`.
-3. `git tag v<version>` and `git push --tags`.
-4. `npm publish` (or `npm publish --tag beta` for pre-releases).
-5. Verify the package shows up in the Homebridge UI plugin search within ~10 minutes.
+1. Run `npm version <version> --no-git-tag-version`, and date the version's section in `CHANGELOG.md`.
+2. Run `npm run build`, and commit `src/`, `dist/`, `package.json`, `package-lock.json`, and `CHANGELOG.md`.
+3. Open a pull request into `main`, and merge it once CI passes.
+4. Tag the merge commit: `git tag -a v<version> -m "v<version>"`, then `git push origin v<version>`.
+5. Create the GitHub release for the tag, with the CHANGELOG section as its notes. Do this before you publish to npm, because the Homebridge UI shows these notes in its update window.
+6. Run `npm publish` (or `npm publish --tag beta` for a pre-release).
+7. Check that the Homebridge UI offers the new version.
+
+If a release needs a step from users, start its CHANGELOG section with that step and make it a major version. The Homebridge UI's "update all" doesn't install major versions on its own.
 
 ## Credits
 
