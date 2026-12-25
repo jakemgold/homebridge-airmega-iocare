@@ -4,7 +4,7 @@ All notable changes to `homebridge-airmega-iocare` are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.0.0] — 2026-12-24
 
 **This update needs one step from you.** Coway no longer accepts password sign-in from integrations, so earlier versions can't sign in anymore. After you update, open the plugin's settings, click **Link Coway account**, approve the plugin on Coway's page, click **Save**, and restart Homebridge. Your accessories, rooms, scenes, and automations stay as they are. See [Updating from version 1.x](README.md#updating-from-version-1x).
 
