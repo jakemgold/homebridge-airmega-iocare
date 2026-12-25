@@ -68,7 +68,7 @@ class CowayClient {
      */
     async login() {
         this.tokens = await this.opts.auth.login();
-        this.opts.log.info(`Logged in to Coway IoCare+ ${this.opts.auth.method}.`);
+        this.opts.log.info('Logged in to Coway IoCare+ with your linked Coway account.');
         this.countryCode = await this.fetchCountryCode();
         this.places = await this.fetchPlaces();
         this.opts.log.debug(`Coway: countryCode=${this.countryCode}, places=${this.places.length}`);
@@ -549,7 +549,7 @@ class CowayClient {
     /**
      * Coway wraps application-level failures in a body.error envelope, even on
      * HTTP 200. Map the token-related messages to AuthError so the refresh and
-     * re-login machinery reacts; anything else is a plain error.
+     * sign-in handling can react; anything else is a plain error.
      */
     assertNoErrorEnvelope(body, context) {
         if (!body.error) {
@@ -587,10 +587,8 @@ class CowayClient {
      * callers. getDeviceState fetches two endpoints in parallel and multiple
      * accessories poll one shared client, so without single-flight every
      * refresh window fired duplicate simultaneous refresh POSTs carrying the
-     * SAME refresh token — and Coway rotates refresh tokens on use, so the
-     * losing request got INVALID_REFRESH_TOKEN and escalated to a full
-     * username+password re-login (and last-writer-wins on this.tokens could
-     * store an already-invalidated pair).
+     * SAME refresh token. Coway can rotate the refresh token on use, so the
+     * losing request could be rejected, or store an already-invalidated pair.
      */
     forceRefresh() {
         if (!this.refreshInFlight) {
@@ -605,19 +603,8 @@ class CowayClient {
             throw new Error('CowayClient: cannot refresh without a refresh token');
         }
         this.opts.log.debug('Coway: refreshing access token');
-        try {
-            this.tokens = await this.opts.auth.refresh(this.tokens.refreshToken);
-            this.lastRefreshAt = Date.now();
-        }
-        catch (err) {
-            if (err instanceof auth_1.AuthError && this.opts.auth.canReLogin) {
-                this.opts.log.warn('Coway refresh token rejected; performing full re-login.');
-                this.tokens = await this.opts.auth.login();
-                this.lastRefreshAt = Date.now();
-                return;
-            }
-            throw err;
-        }
+        this.tokens = await this.opts.auth.refresh(this.tokens.refreshToken);
+        this.lastRefreshAt = Date.now();
     }
     /**
      * Decide whether a request that got a 401 is worth one retry. If another

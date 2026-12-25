@@ -1,33 +1,23 @@
 export declare const Endpoint: {
     readonly BASE_URI: "https://iocare.iotsvc.coway.com/api/v1";
-    readonly GET_TOKEN: "/com/token";
-    readonly TOKEN_REFRESH: "/com/refresh-token";
     readonly USER_INFO: "/com/my-info";
     readonly PLACES: "/com/places";
     readonly AIR: "/air/devices";
     readonly NOTICES: "/com/notices";
     readonly DEVICES: "/com/devices";
-    readonly OAUTH_URL: "https://id.coway.com/auth/realms/cw-account/protocol/openid-connect/auth";
-    readonly REDIRECT_URL: "https://iocare-redirect.iotsvc.coway.com/redirect_bridge_empty.html";
-    readonly R2_OAUTH_URL: "https://id.coway.com/r2/authorization/oidc/auth";
-    readonly R2_AUTHENTICATE_URL: "https://id.coway.com/r2/authorization/authenticate-rest";
 };
 export declare const Parameter: {
-    readonly CLIENT_ID: "cwid-prd-iocare-plus-25MJGcYX";
-    readonly CLIENT_NAME: "IOCARE";
     readonly TIMEZONE: "America/Kentucky/Louisville";
 };
-export declare const R2_XSRF_COOKIE = "cwxsrf";
 export declare const DeviceFlow: {
     readonly DISCOVERY_URL: "https://id.coway.com/r2/authorization/.well-known/openid-configuration";
     readonly SCOPE: "openid offline_access device";
     readonly GRANT_TYPE: "urn:ietf:params:oauth:grant-type:device_code";
     readonly DEVICE_NAME: "Homebridge Airmega";
 };
-export declare const DEVICE_FLOW_CLIENT_ID: string;
+export declare const DEVICE_FLOW_CLIENT_ID = "ha-plugin-hbai-prd-HQYQ2toI";
 export declare const Header: {
     readonly REGION: "NUS";
-    readonly ACCEPT: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
     readonly ACCEPT_LANG: "en";
     readonly COWAY_LANGUAGE: "en-US,en;q=0.9";
     readonly CONTENT_JSON: "application/json";
@@ -73,5 +63,4 @@ export declare const ErrorMessage: {
     readonly BAD_TOKEN: "Unauthenticated (crypto/rsa: verification error)";
     readonly EXPIRED_TOKEN: "Unauthenticated (Token is expired)";
     readonly INVALID_REFRESH_TOKEN: "통합회원 토큰 갱신 오류 (error: invalid_grant)(error_desc: Invalid refresh token)";
-    readonly INVALID_GRANT: "통합회원 토큰 발급 오류 (error: invalid_grant)(error_desc: Code not valid)";
 };

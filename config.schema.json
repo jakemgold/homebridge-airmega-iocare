@@ -2,34 +2,16 @@
   "pluginAlias": "AirmegaPlatform",
   "pluginType": "platform",
   "singular": true,
+  "customUi": true,
   "schema": {
     "type": "object",
-    "required": ["name", "username", "password"],
+    "required": ["name"],
     "properties": {
       "name": {
         "title": "Name",
         "type": "string",
         "default": "Airmega",
         "description": "Shown in the Homebridge log."
-      },
-      "username": {
-        "title": "IoCare+ Username",
-        "description": "Your IoCare+ login, an email address or phone number.",
-        "type": "string",
-        "maxLength": 256
-      },
-      "password": {
-        "title": "IoCare+ Password",
-        "type": "string",
-        "maxLength": 256,
-        "x-schema-form": { "type": "password" },
-        "description": "Your IoCare+ password."
-      },
-      "skipPasswordChange": {
-        "title": "Skip 60-day password change prompt",
-        "type": "boolean",
-        "default": true,
-        "description": "Coway asks for a new password every 60 days. Leave on to keep deferring the request. If off, login fails until you change the password in the IoCare+ app and update it here."
       },
       "pollingInterval": {
         "title": "Polling interval (seconds)",
@@ -44,5 +26,6 @@
         "default": true
       }
     }
-  }
+  },
+  "layout": ["pollingInterval", "exposeLight", "name"]
 }

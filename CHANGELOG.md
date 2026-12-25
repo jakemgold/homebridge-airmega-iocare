@@ -4,6 +4,16 @@ All notable changes to `homebridge-airmega-iocare` are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+**This update needs one step from you.** Coway no longer accepts password sign-in from integrations, so earlier versions can't sign in anymore. After you update, open the plugin's settings, click **Link Coway account**, approve the plugin on Coway's page, click **Save**, and restart Homebridge. Your accessories, rooms, scenes, and automations stay as they are. See [Updating from version 1.x](README.md#updating-from-version-1x).
+
+### Added
+- **Coway's supported sign-in.** You link your Coway account once from the plugin's settings page, by QR code or link, and the plugin never sees your password. A link lasts up to a year. Without the Homebridge UI, the plugin prints the link and a code in the log.
+
+### Removed
+- **Password sign-in.** The plugin ignores the `username`, `password`, and `skipPasswordChange` settings from earlier versions. You can delete them from the plugin's JSON config.
+
 ## [1.2.0] — 2026-12-16
 
 Purifier status now comes from Coway's status API, and Apple Home shows No Response while a purifier is offline. No configuration changes are needed.

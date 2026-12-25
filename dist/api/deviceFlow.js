@@ -4,7 +4,6 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.DeviceFlowAuth = exports.REAUTHORIZE_MESSAGE = exports.MAX_LINK_POLL_INTERVAL_S = exports.ReauthorizationRequiredError = void 0;
-exports.deviceFlowAvailable = deviceFlowAvailable;
 exports.getEndpoints = getEndpoints;
 exports.requestDeviceAuthorization = requestDeviceAuthorization;
 exports.pollForTokens = pollForTokens;
@@ -17,9 +16,8 @@ const endpoints_1 = require("./endpoints");
 const http_1 = require("./http");
 const redact_1 = require("./redact");
 /**
- * The stored refresh token is missing, expired, or revoked. Unlike the
- * password login, nothing can recover this without the user approving the
- * plugin again on Coway's page.
+ * The stored refresh token is missing, expired, or revoked. Nothing can
+ * recover this without the user approving the plugin again on Coway's page.
  */
 class ReauthorizationRequiredError extends auth_1.AuthError {
 }
@@ -35,15 +33,11 @@ exports.MAX_LINK_POLL_INTERVAL_S = 60;
 const DEFAULT_CODE_LIFETIME_S = 600;
 const DEFAULT_ACCESS_LIFETIME_S = 3600;
 // Refresh a stored access token when it has under this long to live, matching
-// the password login's proactive refresh window in CowayClient.
+// CowayClient's proactive refresh window.
 const ACCESS_REFRESH_LEAD_MS = 5 * 60 * 1000;
 const DISCOVERY_TTL_MS = 24 * 60 * 60 * 1000;
 let discoveryCache;
 exports.REAUTHORIZE_MESSAGE = 'Coway sign-in has expired. Open the plugin settings in the Homebridge UI and link your Coway account again.';
-/** True once Coway has issued this plugin's client_id. */
-function deviceFlowAvailable() {
-    return endpoints_1.DEVICE_FLOW_CLIENT_ID.length > 0;
-}
 /**
  * Read the device-flow endpoints from Coway's discovery document, as the
  * integration guide asks, instead of hard-coding them. Cached for a day.
@@ -182,8 +176,6 @@ async function revokeRefreshToken(endpoints, refreshToken, log) {
 class DeviceFlowAuth {
     store;
     log;
-    canReLogin = false;
-    method = 'with your linked Coway account';
     constructor(store, log) {
         this.store = store;
         this.log = log;

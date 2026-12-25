@@ -13,7 +13,6 @@
  */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.redactBody = redactBody;
-exports.maskEmail = maskEmail;
 const SENSITIVE_KEYS = new Set([
     // Auth material
     'accessToken', 'refreshToken', 'access_token', 'refresh_token',
@@ -65,16 +64,5 @@ function redactBody(body, maxLength = MAX_REDACTED_BODY_LENGTH) {
         return json.slice(0, maxLength) + '...[truncated]';
     }
     return json;
-}
-/**
- * Mask the local part of an email-shaped string while preserving the first
- * character and the domain. Used for debug logs that include the IoCare+
- * username so a shared log doesn't fully expose the account email.
- */
-function maskEmail(value) {
-    const at = value.indexOf('@');
-    if (at <= 0)
-        return '***';
-    return value[0] + '***' + value.slice(at);
 }
 //# sourceMappingURL=redact.js.map

@@ -54,19 +54,15 @@
       showNotice('');
       show('code-panel', false);
       show('cancel-btn', false);
-      if (!status.available) {
-        setStatus('Coway\'s supported sign-in isn\'t available in this version. The plugin signs in with the username and password below.');
-        show('link-btn', false);
-        show('unlink-btn', false);
-      } else if (status.linked) {
+      if (status.linked) {
         const when = status.linkedAt
           ? ` since ${new Date(status.linkedAt).toLocaleDateString(undefined, { dateStyle: 'medium' })}`
           : '';
-        setStatus(`Your Coway account is linked${when}. The plugin signs in with it and doesn't need your password.`);
+        setStatus(`Your Coway account is linked${when}. The plugin signs in with it.`);
         show('link-btn', false);
         show('unlink-btn', true);
       } else {
-        setStatus('Link your Coway account so the plugin can sign in without your password. This is the sign-in Coway built for integrations.');
+        setStatus('Link your Coway account so the plugin can control your purifiers. You approve it once on Coway\'s own page, and the plugin never sees your password.');
         show('link-btn', true);
         show('unlink-btn', false);
       }
@@ -88,7 +84,7 @@
         }
         if (result.status === 'approved') {
           await refreshStatus();
-          showNotice('Linked. Restart Homebridge to start using it. The link is saved already, so you don\'t need to click Save.');
+          showNotice('Linked. Click Save, then restart Homebridge to start using it.');
           return;
         }
         await refreshStatus();
@@ -142,7 +138,7 @@
       try {
         await homebridge.request('/unlink');
         await refreshStatus();
-        showNotice('Unlinked. Restart Homebridge to apply the change. After that, the plugin signs in with your username and password, if you entered them below.');
+        showNotice('Unlinked. Restart Homebridge to apply the change. The plugin can\'t control your purifiers until you link an account again.');
       } catch (err) {
         showNotice(err.message || String(err), 'danger');
       } finally {

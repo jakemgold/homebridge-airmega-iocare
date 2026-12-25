@@ -3,7 +3,6 @@ import { CowayClient } from './api/cowayClient';
 export interface AirmegaConfig extends PlatformConfig {
     username?: string;
     password?: string;
-    skipPasswordChange?: boolean;
     pollingInterval?: number;
     exposeLight?: boolean;
 }
@@ -16,11 +15,10 @@ export declare class AirmegaPlatform implements DynamicPlatformPlugin {
     readonly accessories: PlatformAccessory[];
     readonly client: CowayClient;
     private readonly pollingInterval;
-    private readonly configured;
     private readonly wired;
     private discoveryRetryMs;
     private readonly sessionStore;
-    private needsLink;
+    private readonly needsLink;
     constructor(log: Logger, config: AirmegaConfig, api: API);
     /**
      * First-time sign-in without the settings page: log Coway's code, wait for

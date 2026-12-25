@@ -13,7 +13,7 @@ const { PLUGIN_NAME } = require('../dist/settings.js');
 const { AuthError, RateLimitedError } = require('../dist/api/auth.js');
 const { SessionStore } = require('../dist/api/sessionStore.js');
 const {
-  MAX_LINK_POLL_INTERVAL_S, deviceFlowAvailable, getEndpoints, pollForTokens, requestDeviceAuthorization,
+  MAX_LINK_POLL_INTERVAL_S, getEndpoints, pollForTokens, requestDeviceAuthorization,
   revokeRefreshToken,
 } = require('../dist/api/deviceFlow.js');
 
@@ -42,17 +42,11 @@ class AirmegaUiServer extends HomebridgePluginUiServer {
   }
 
   status() {
-    if (!deviceFlowAvailable()) {
-      return { available: false, linked: false };
-    }
     const session = this.store.load();
-    return { available: true, linked: !!session.refreshToken, linkedAt: session.linkedAt || null };
+    return { linked: !!session.refreshToken, linkedAt: session.linkedAt || null };
   }
 
   async startLink() {
-    if (!deviceFlowAvailable()) {
-      throw new RequestError('Coway has not issued this plugin a sign-in ID yet.', { status: 400 });
-    }
     try {
       const endpoints = await getEndpoints(log);
       const code = await requestDeviceAuthorization(endpoints, this.store.deviceId(), log);
@@ -147,7 +141,7 @@ class AirmegaUiServer extends HomebridgePluginUiServer {
     // can't save them back (the plugin only saves over the token it started
     // with).
     this.store.clearTokens();
-    if (session.refreshToken && deviceFlowAvailable()) {
+    if (session.refreshToken) {
       try {
         const endpoints = await getEndpoints(log);
         await revokeRefreshToken(endpoints, session.refreshToken, log);

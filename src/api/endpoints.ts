@@ -13,8 +13,6 @@ import { PLUGIN_NAME, PLUGIN_VERSION } from '../settings';
 export const Endpoint = {
   // Token + JSON-API host
   BASE_URI: 'https://iocare.iotsvc.coway.com/api/v1',
-  GET_TOKEN: '/com/token',
-  TOKEN_REFRESH: '/com/refresh-token',
   USER_INFO: '/com/my-info',
   PLACES: '/com/places',
   AIR: '/air/devices',
@@ -23,24 +21,11 @@ export const Endpoint = {
   // not), /status (control state and the air quality grade), and /sensor
   // (particulate readings).
   DEVICES: '/com/devices',
-
-  // OAuth / OIDC
-  OAUTH_URL: 'https://id.coway.com/auth/realms/cw-account/protocol/openid-connect/auth',
-  REDIRECT_URL: 'https://iocare-redirect.iotsvc.coway.com/redirect_bridge_empty.html',
-  // r2 login, used by accounts Coway isn't prompting for a password change
-  R2_OAUTH_URL: 'https://id.coway.com/r2/authorization/oidc/auth',
-  R2_AUTHENTICATE_URL: 'https://id.coway.com/r2/authorization/authenticate-rest',
 } as const;
 
 export const Parameter = {
-  CLIENT_ID: 'cwid-prd-iocare-plus-25MJGcYX',
-  CLIENT_NAME: 'IOCARE',
   TIMEZONE: 'America/Kentucky/Louisville',
 } as const;
-
-// CSRF cookie set when an r2 login session starts; its value goes back as the
-// x-xsrf-token header on the credentials POST.
-export const R2_XSRF_COOKIE = 'cwxsrf';
 
 // Coway ID device authorization (OAuth 2.0 Device Authorization Grant, RFC
 // 8628): the user approves the plugin on Coway's own page, so the plugin never
@@ -54,11 +39,9 @@ export const DeviceFlow = {
   DEVICE_NAME: 'Homebridge Airmega',
 } as const;
 
-// The public client_id Coway issued for this plugin is
-// 'ha-plugin-hbai-prd-HQYQ2toI'. It stays empty until Coway allows the
-// purifier status, connection, and sensor reads for it. An empty value
-// switches the device flow off (password login only).
-export const DEVICE_FLOW_CLIENT_ID: string = '';
+// The public client_id Coway issued for this plugin. It's a public client:
+// there is no client secret, and the ID is meant to ship in the code.
+export const DEVICE_FLOW_CLIENT_ID = 'ha-plugin-hbai-prd-HQYQ2toI';
 
 export const Header = {
   // Region header sent on JSON-API calls. Fixed to NUS (North
@@ -66,8 +49,6 @@ export const Header = {
   // countryCode at login, so regionalization would derive this from that
   // instead — one constant to change when that day comes.
   REGION: 'NUS',
-  // Used for the OAuth GET (mimics a browser hitting the keycloak login page).
-  ACCEPT: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
   ACCEPT_LANG: 'en',
   // Used on JSON API calls.
   COWAY_LANGUAGE: 'en-US,en;q=0.9',
@@ -152,5 +133,4 @@ export const ErrorMessage = {
   BAD_TOKEN: 'Unauthenticated (crypto/rsa: verification error)',
   EXPIRED_TOKEN: 'Unauthenticated (Token is expired)',
   INVALID_REFRESH_TOKEN: '통합회원 토큰 갱신 오류 (error: invalid_grant)(error_desc: Invalid refresh token)',
-  INVALID_GRANT: '통합회원 토큰 발급 오류 (error: invalid_grant)(error_desc: Code not valid)',
 } as const;

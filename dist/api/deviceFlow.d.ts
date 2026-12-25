@@ -2,9 +2,8 @@ import { Logger } from 'homebridge';
 import { AuthError, AuthProvider, AuthTokens } from './auth';
 import { SessionStore } from './sessionStore';
 /**
- * The stored refresh token is missing, expired, or revoked. Unlike the
- * password login, nothing can recover this without the user approving the
- * plugin again on Coway's page.
+ * The stored refresh token is missing, expired, or revoked. Nothing can
+ * recover this without the user approving the plugin again on Coway's page.
  */
 export declare class ReauthorizationRequiredError extends AuthError {
 }
@@ -34,8 +33,6 @@ export type PollResult = {
 };
 export declare const MAX_LINK_POLL_INTERVAL_S = 60;
 export declare const REAUTHORIZE_MESSAGE = "Coway sign-in has expired. Open the plugin settings in the Homebridge UI and link your Coway account again.";
-/** True once Coway has issued this plugin's client_id. */
-export declare function deviceFlowAvailable(): boolean;
 /**
  * Read the device-flow endpoints from Coway's discovery document, as the
  * integration guide asks, instead of hard-coding them. Cached for a day.
@@ -67,8 +64,6 @@ export declare function revokeRefreshToken(endpoints: DeviceFlowEndpoints, refre
 export declare class DeviceFlowAuth implements AuthProvider {
     private readonly store;
     private readonly log;
-    readonly canReLogin = false;
-    readonly method = "with your linked Coway account";
     constructor(store: SessionStore, log: Logger);
     login(): Promise<AuthTokens>;
     /**
