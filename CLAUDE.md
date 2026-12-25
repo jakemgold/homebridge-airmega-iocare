@@ -3,10 +3,16 @@
 ## Goal
 Build `homebridge-airmega-iocare` — a Homebridge plugin that exposes the Coway Airmega 400S to Apple HomeKit via Coway's current IoCare+ API. The 400S is the primary target; code paths should also work for 300S, 250S, MightyS, and IconS, since the API is shared.
 
+## Current state
+The plugin is published on npm and is Homebridge Verified. The Phases and Definition of done sections below are history. Where this file or `HANDOFF.md` differs from the code, the code is right.
+
+- **Sign-in:** Coway's device authorization is the only sign-in (`src/api/deviceFlow.ts`, `src/api/sessionStore.ts`, and the settings page in `homebridge-ui/`). Version 2.0 removed the username and password login. Don't port password code from the reference repos.
+- **Reads:** `/connection`, `/status`, and `/sensor` on Coway's main API. Never read a purifier more than once a minute.
+
 ## Read these in order before writing code
-1. `HANDOFF.md` (root of this repo) — full plan, file structure, starter code, porting steps, gotchas. Treat as the spec.
+1. `HANDOFF.md` (root of this repo) — the original plan, file structure, and gotchas. Background only: read its note at the top first.
 2. `../cowayaio/cowayaio/coway_client.py` — current Python implementation of the IoCare+ API (RobertD502, v0.2.4 Oct 2025). Source of truth for endpoints, request/response shapes, and command codes.
-3. `../homebridge-coway/homebridge/coway/` (TypeScript) — OrigamiDream's plugin. Lift the auth flow directly; the device logic is for a different model and is not relevant.
+3. `../homebridge-coway/homebridge/coway/` (TypeScript) — OrigamiDream's plugin. Its password login is obsolete, and its device logic is for a different model.
 4. `../home-assistant-iocare/custom_components/coway/` — HA integration that consumes cowayaio. Useful for seeing how raw API state maps to user-facing labels (modes, AQI levels, etc.).
 
 If those sibling repos aren't present, clone them first. They are read-only references — never modify them.
@@ -93,12 +99,12 @@ Jake's Homebridge runs on a Raspberry Pi he doesn't develop on directly. Workflo
 4. Restart Homebridge from the UI. Tail logs in the Logs tab.
 5. The Apple Home app on Jake's phone is the integration test.
 
-The `prepare` script in `package.json` compiles TypeScript on the Pi at install time, so committing `dist/` is unnecessary (and `dist/` should be in `.gitignore`).
+`dist/` is committed, so an install from a GitHub URL doesn't compile anything. Run `npm run build` and commit `dist/` with every `src/` change.
 
 There are no unit tests in v1 — the integration is so coupled to Coway's live API that mocking is more work than it's worth.
 
 ## Credentials
-Jake's IoCare+ username and password go in his local Homebridge `config.json` under the platform block. Never commit credentials. No `.env` pattern needed because Homebridge is the credential store.
+The plugin never handles a Coway password. The user links their Coway account, and the plugin stores the session in Homebridge's storage folder, in `homebridge-airmega-iocare/coway-session.json`. Never commit, log, or share that file or its tokens.
 
 ## Out of scope for v1
 - Timer.

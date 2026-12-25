@@ -62,14 +62,3 @@ export function redactBody(body: unknown, maxLength: number = MAX_REDACTED_BODY_
   }
   return json;
 }
-
-/**
- * Mask the local part of an email-shaped string while preserving the first
- * character and the domain. Used for debug logs that include the IoCare+
- * username so a shared log doesn't fully expose the account email.
- */
-export function maskEmail(value: string): string {
-  const at = value.indexOf('@');
-  if (at <= 0) return '***';
-  return value[0] + '***' + value.slice(at);
-}

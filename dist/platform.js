@@ -23,12 +23,8 @@ class AirmegaPlatform {
     Characteristic;
     // Cached accessories restored from disk by Homebridge on launch.
     accessories = [];
-    // Assigned conditionally in the constructor; only accessed via discoverDevices
-    // and from accessories created therein, so by construction it's never read
-    // before assignment.
     client;
     pollingInterval;
-    configured;
     // Devices already wired to an AirPurifierAccessory, by UUID. Guards against
     // double-wiring (double polling loops, doubled command handlers) when
     // discovery retries after a partial failure or Coway returns the same
@@ -36,8 +32,8 @@ class AirmegaPlatform {
     wired = new Set();
     discoveryRetryMs = 0; // set in the constructor from pollingInterval
     sessionStore;
-    // No linked account and no password: show a device-flow code in the log at start-up.
-    needsLink = false;
+    // No linked account: show a device-flow code in the log at start-up.
+    needsLink;
     constructor(log, config, api) {
         this.log = log;
         this.config = config;
@@ -63,51 +59,28 @@ class AirmegaPlatform {
         this.pollingInterval = pollSeconds * 1000;
         this.discoveryRetryMs = this.pollingInterval;
         this.sessionStore = new sessionStore_1.SessionStore(path_1.default.join(api.user.storagePath(), settings_1.PLUGIN_NAME));
-        // A linked Coway account wins over a saved password. The password login
-        // stays as a fallback until Coway retires it.
-        let linked = false;
-        if ((0, deviceFlow_1.deviceFlowAvailable)()) {
-            try {
-                linked = this.sessionStore.hasSession();
+        let linked = true;
+        try {
+            linked = this.sessionStore.hasSession();
+        }
+        catch {
+            // The file exists but can't be read. Don't stop Homebridge from starting,
+            // and don't ask for a new link: discovery reports the error and retries.
+        }
+        this.needsLink = !linked;
+        if (config?.username || config?.password) {
+            if (this.needsLink) {
+                this.log.warn('Coway no longer accepts password sign-in from integrations, so this plugin ignores the saved ' +
+                    'username and password. Link your Coway account once to reconnect.');
             }
-            catch (err) {
-                // Don't let an unreadable session file stop Homebridge from starting.
-                this.log.warn(`Could not read the Coway sign-in file: ${err instanceof Error ? err.message : String(err)}. ` +
-                    'Using the password login if one is configured.');
+            else {
+                this.log.info('The saved username and password are no longer used. You can delete them from this plugin\'s JSON config.');
             }
-        }
-        let auth;
-        if (linked) {
-            auth = new deviceFlow_1.DeviceFlowAuth(this.sessionStore, this.log);
-        }
-        else if (config?.username && config?.password) {
-            auth = new auth_1.PasswordAuth({
-                username: config.username,
-                password: config.password,
-                skipPasswordChange: config.skipPasswordChange ?? true,
-                log: this.log,
-            });
-            if ((0, deviceFlow_1.deviceFlowAvailable)()) {
-                this.log.info('Tip: link your Coway account in this plugin\'s settings to use Coway\'s supported sign-in. ' +
-                    'The plugin then no longer needs your password.');
-            }
-        }
-        else if ((0, deviceFlow_1.deviceFlowAvailable)()) {
-            auth = new deviceFlow_1.DeviceFlowAuth(this.sessionStore, this.log);
-            this.needsLink = true;
-        }
-        else {
-            this.log.error('Username and password are required.');
-            this.configured = false;
-            return;
-        }
-        this.configured = true;
-        this.client = new cowayClient_1.CowayClient({ auth, log: this.log });
-        // The auth provider now owns the password. Drop our reference so a future
-        // log of `platform.config` (debug helper, error inspector, etc.) doesn't
-        // leak it.
-        if (config?.password)
+            // Drop the password so a future log of `platform.config` (debug helper,
+            // error inspector, etc.) doesn't leak it.
             config.password = '';
+        }
+        this.client = new cowayClient_1.CowayClient({ auth: new deviceFlow_1.DeviceFlowAuth(this.sessionStore, this.log), log: this.log });
         this.api.on('didFinishLaunching', () => {
             if (this.needsLink) {
                 void this.linkFromLog();
@@ -183,8 +156,8 @@ class AirmegaPlatform {
     runDiscovery() {
         this.discoverDevices().catch(err => {
             // Log only the message — bare Error objects from axios carry .config
-            // and .request which include Authorization headers and the login
-            // form body (with the password) in their string form.
+            // and .request which include Authorization headers and refresh tokens
+            // in their string form.
             const msg = err instanceof Error ? err.message : String(err);
             if (err instanceof deviceFlow_1.ReauthorizationRequiredError) {
                 // Retrying can't help until the user links the account again.
@@ -205,9 +178,6 @@ class AirmegaPlatform {
         this.accessories.push(accessory);
     }
     async discoverDevices() {
-        if (!this.configured) {
-            return;
-        }
         await this.client.login();
         const devices = await this.client.listDevices();
         const liveUuids = new Set();

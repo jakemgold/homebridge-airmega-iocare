@@ -11,9 +11,8 @@ import { redactBody } from './redact';
 import { SessionStore } from './sessionStore';
 
 /**
- * The stored refresh token is missing, expired, or revoked. Unlike the
- * password login, nothing can recover this without the user approving the
- * plugin again on Coway's page.
+ * The stored refresh token is missing, expired, or revoked. Nothing can
+ * recover this without the user approving the plugin again on Coway's page.
  */
 export class ReauthorizationRequiredError extends AuthError {}
 
@@ -50,7 +49,7 @@ const DEFAULT_CODE_LIFETIME_S = 600;
 const DEFAULT_ACCESS_LIFETIME_S = 3600;
 
 // Refresh a stored access token when it has under this long to live, matching
-// the password login's proactive refresh window in CowayClient.
+// CowayClient's proactive refresh window.
 const ACCESS_REFRESH_LEAD_MS = 5 * 60 * 1000;
 
 const DISCOVERY_TTL_MS = 24 * 60 * 60 * 1000;
@@ -58,11 +57,6 @@ let discoveryCache: { fetchedAt: number; endpoints: DeviceFlowEndpoints } | unde
 
 export const REAUTHORIZE_MESSAGE =
   'Coway sign-in has expired. Open the plugin settings in the Homebridge UI and link your Coway account again.';
-
-/** True once Coway has issued this plugin's client_id. */
-export function deviceFlowAvailable(): boolean {
-  return DEVICE_FLOW_CLIENT_ID.length > 0;
-}
 
 /**
  * Read the device-flow endpoints from Coway's discovery document, as the
@@ -232,9 +226,6 @@ export async function revokeRefreshToken(
  * ReauthorizationRequiredError and clears the stored tokens.
  */
 export class DeviceFlowAuth implements AuthProvider {
-  readonly canReLogin = false;
-  readonly method = 'with your linked Coway account';
-
   constructor(private readonly store: SessionStore, private readonly log: Logger) {}
 
   async login(): Promise<AuthTokens> {

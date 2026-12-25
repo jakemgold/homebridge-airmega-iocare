@@ -1,5 +1,12 @@
 # homebridge-airmega-iocare — Handoff Doc
 
+> **This is the original build plan, kept for history. Don't follow it where it differs from the code.** The main differences:
+>
+> - **Sign-in:** version 2.0 removed the username and password login described below. The plugin signs in only through Coway's device authorization (`src/api/deviceFlow.ts`), and it stores the session with `src/api/sessionStore.ts`.
+> - **Status:** the plugin reads Coway's status API, not the IoCare+ web page.
+> - **Polling:** the minimum is 60 seconds, not 30.
+> - **Setup files:** `package.json`, `config.schema.json`, and the ESLint setup have changed since. Use the files in the repo.
+
 A Homebridge plugin for the Coway Airmega 400S (and likely 300S/250S/MightyS/IconS) using the current IoCare+ API.
 
 ## Strategy: don't start from scratch

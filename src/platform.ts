@@ -6,11 +6,11 @@ import {
 import path from 'path';
 
 import { PLATFORM_NAME, PLUGIN_NAME, DEFAULT_POLL_SECONDS, MAX_POLL_SECONDS, MIN_POLL_SECONDS } from './settings';
-import { AuthError, AuthProvider, PasswordAuth, RATE_LIMIT_BACKOFF_MS, RateLimitedError } from './api/auth';
+import { AuthError, RATE_LIMIT_BACKOFF_MS, RateLimitedError } from './api/auth';
 import { CowayClient } from './api/cowayClient';
 import {
-  DeviceFlowAuth, MAX_LINK_POLL_INTERVAL_S, PollResult, ReauthorizationRequiredError, deviceFlowAvailable,
-  getEndpoints, pollForTokens, requestDeviceAuthorization,
+  DeviceFlowAuth, MAX_LINK_POLL_INTERVAL_S, PollResult, ReauthorizationRequiredError, getEndpoints,
+  pollForTokens, requestDeviceAuthorization,
 } from './api/deviceFlow';
 import { SessionStore } from './api/sessionStore';
 import { AirPurifierAccessory } from './accessories/airPurifier';
@@ -21,10 +21,9 @@ import { AirPurifierAccessory } from './accessories/airPurifier';
 const DISCOVERY_RETRY_MAX_MS = 15 * 60 * 1000;
 
 export interface AirmegaConfig extends PlatformConfig {
-  // Optional once a Coway account is linked through the device flow.
+  // Left over from versions before 2.0, which signed in with a password.
   username?: string;
   password?: string;
-  skipPasswordChange?: boolean;
   pollingInterval?: number;
   exposeLight?: boolean;
 }
@@ -36,12 +35,8 @@ export class AirmegaPlatform implements DynamicPlatformPlugin {
   // Cached accessories restored from disk by Homebridge on launch.
   public readonly accessories: PlatformAccessory[] = [];
 
-  // Assigned conditionally in the constructor; only accessed via discoverDevices
-  // and from accessories created therein, so by construction it's never read
-  // before assignment.
-  public readonly client!: CowayClient;
+  public readonly client: CowayClient;
   private readonly pollingInterval: number;
-  private readonly configured: boolean;
 
   // Devices already wired to an AirPurifierAccessory, by UUID. Guards against
   // double-wiring (double polling loops, doubled command handlers) when
@@ -50,8 +45,8 @@ export class AirmegaPlatform implements DynamicPlatformPlugin {
   private readonly wired = new Set<string>();
   private discoveryRetryMs = 0; // set in the constructor from pollingInterval
   private readonly sessionStore: SessionStore;
-  // No linked account and no password: show a device-flow code in the log at start-up.
-  private needsLink = false;
+  // No linked account: show a device-flow code in the log at start-up.
+  private readonly needsLink: boolean;
 
   constructor(
     public readonly log: Logger,
@@ -82,51 +77,30 @@ export class AirmegaPlatform implements DynamicPlatformPlugin {
 
     this.sessionStore = new SessionStore(path.join(api.user.storagePath(), PLUGIN_NAME));
 
-    // A linked Coway account wins over a saved password. The password login
-    // stays as a fallback until Coway retires it.
-    let linked = false;
-    if (deviceFlowAvailable()) {
-      try {
-        linked = this.sessionStore.hasSession();
-      } catch (err) {
-        // Don't let an unreadable session file stop Homebridge from starting.
-        this.log.warn(
-          `Could not read the Coway sign-in file: ${err instanceof Error ? err.message : String(err)}. ` +
-          'Using the password login if one is configured.',
-        );
-      }
+    let linked = true;
+    try {
+      linked = this.sessionStore.hasSession();
+    } catch {
+      // The file exists but can't be read. Don't stop Homebridge from starting,
+      // and don't ask for a new link: discovery reports the error and retries.
     }
-    let auth: AuthProvider;
-    if (linked) {
-      auth = new DeviceFlowAuth(this.sessionStore, this.log);
-    } else if (config?.username && config?.password) {
-      auth = new PasswordAuth({
-        username: config.username,
-        password: config.password,
-        skipPasswordChange: config.skipPasswordChange ?? true,
-        log: this.log,
-      });
-      if (deviceFlowAvailable()) {
-        this.log.info(
-          'Tip: link your Coway account in this plugin\'s settings to use Coway\'s supported sign-in. ' +
-          'The plugin then no longer needs your password.',
-        );
-      }
-    } else if (deviceFlowAvailable()) {
-      auth = new DeviceFlowAuth(this.sessionStore, this.log);
-      this.needsLink = true;
-    } else {
-      this.log.error('Username and password are required.');
-      this.configured = false;
-      return;
-    }
-    this.configured = true;
+    this.needsLink = !linked;
 
-    this.client = new CowayClient({ auth, log: this.log });
-    // The auth provider now owns the password. Drop our reference so a future
-    // log of `platform.config` (debug helper, error inspector, etc.) doesn't
-    // leak it.
-    if (config?.password) config.password = '';
+    if (config?.username || config?.password) {
+      if (this.needsLink) {
+        this.log.warn(
+          'Coway no longer accepts password sign-in from integrations, so this plugin ignores the saved ' +
+          'username and password. Link your Coway account once to reconnect.',
+        );
+      } else {
+        this.log.info('The saved username and password are no longer used. You can delete them from this plugin\'s JSON config.');
+      }
+      // Drop the password so a future log of `platform.config` (debug helper,
+      // error inspector, etc.) doesn't leak it.
+      config.password = '';
+    }
+
+    this.client = new CowayClient({ auth: new DeviceFlowAuth(this.sessionStore, this.log), log: this.log });
 
     this.api.on('didFinishLaunching', () => {
       if (this.needsLink) {
@@ -203,8 +177,8 @@ export class AirmegaPlatform implements DynamicPlatformPlugin {
   private runDiscovery(): void {
     this.discoverDevices().catch(err => {
       // Log only the message — bare Error objects from axios carry .config
-      // and .request which include Authorization headers and the login
-      // form body (with the password) in their string form.
+      // and .request which include Authorization headers and refresh tokens
+      // in their string form.
       const msg = err instanceof Error ? err.message : String(err);
       if (err instanceof ReauthorizationRequiredError) {
         // Retrying can't help until the user links the account again.
@@ -227,9 +201,6 @@ export class AirmegaPlatform implements DynamicPlatformPlugin {
   }
 
   async discoverDevices(): Promise<void> {
-    if (!this.configured) {
-      return;
-    }
     await this.client.login();
     const devices = await this.client.listDevices();
 

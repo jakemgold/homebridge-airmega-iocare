@@ -19,9 +19,9 @@
     <img alt="License" src="https://img.shields.io/badge/license-MIT-blue.svg">
   </a>
   <a href="https://nodejs.org">
-    <img alt="Node" src="https://img.shields.io/badge/node-%3E%3D18.20.4-green.svg">
+    <img alt="Node" src="https://img.shields.io/badge/node-20%20%7C%2022%20%7C%2024%20%7C%2026-green.svg">
   </a>
-  <img alt="Homebridge" src="https://img.shields.io/badge/homebridge-%5E1.8%20%7C%7C%20%5E2.0--beta-blueviolet.svg">
+  <img alt="Homebridge" src="https://img.shields.io/badge/homebridge-1.8%2B%20%7C%202.x-blueviolet.svg">
 </p>
 
 ---
@@ -47,7 +47,7 @@ State refreshes on a configurable polling interval (default 60s). HomeKit reflec
   <img src="https://raw.githubusercontent.com/jakemgold/homebridge-airmega-iocare/main/docs/screenshots/home-preset-tiles.png" width="280" alt="Display Light and Eco preset sub-tiles in Apple Home">
 </p>
 <p align="center">
-  <em>Long-pressing the Airmega tile in Apple Home: the purifier itself with Auto/Manual picker, plus sub-tiles for the Display Light and the active Eco preset.</em>
+  <em>Long-pressing the Airmega tile in Apple Home: the purifier itself with Auto/Manual picker, plus sub-tiles for the Display Light and a preset. These screenshots are from an early version. The 400S now shows only the Sleep preset.</em>
 </p>
 
 ## Supported models
@@ -101,22 +101,14 @@ IoCare+ is also **region-gated**: as of this writing Coway lists it for the US, 
 
 1. Open the Homebridge UI and go to **Plugins**.
 2. Search for **`homebridge-airmega-iocare`** and click **Install**.
-3. When the install finishes, click **Settings** on the plugin tile and fill in:
-   - **Username**: your IoCare+ login (email or phone number)
-   - **Password**: your IoCare+ password
-   - Leave the rest at defaults unless you have a reason to change them.
-4. Save and restart Homebridge.
+3. When the install finishes, open the menu (⋮) on the plugin tile, choose **Plugin Config**, then click **Link Coway account**.
+4. Scan the QR code with your phone, or open the link. Check that Coway's page shows the same code, sign in to your Coway account there, and approve.
+5. Click **Save**, then restart Homebridge.
 
 ### Via npm
 
 ```sh
 npm install -g homebridge-airmega-iocare
-```
-
-Or pin to the beta tag explicitly:
-
-```sh
-npm install -g homebridge-airmega-iocare@beta
 ```
 
 ### Alternative: install from GitHub (latest unreleased commits)
@@ -132,8 +124,38 @@ The `sudo env "PATH=..."` prefix is required on the official Homebridge Raspberr
 To pin a branch:
 
 ```sh
-sudo env "PATH=/opt/homebridge/bin:$PATH" npm install --prefix /var/lib/homebridge git+https://github.com/jakemgold/homebridge-airmega-iocare.git#dev
+sudo env "PATH=/opt/homebridge/bin:$PATH" npm install --prefix /var/lib/homebridge git+https://github.com/jakemgold/homebridge-airmega-iocare.git#branch-name
 ```
+
+## Signing in
+
+You approve the plugin once on Coway's own sign-in page, and the plugin never sees your password. The log line `Logged in to Coway IoCare+ with your linked Coway account.` confirms that the link works.
+
+### Updating from version 1.x
+
+Version 2.0 needs one step from you, because Coway no longer accepts password sign-in from integrations. The plugin ignores the username and password saved by earlier versions.
+
+1. Update the plugin and restart Homebridge.
+2. On the plugin tile, open the menu (⋮), choose **Plugin Config**, then click **Link Coway account**.
+3. Approve the code on Coway's page.
+4. Click **Save**, restart Homebridge, and check the log for the line above.
+
+Apple Home keeps the same accessories, so your rooms, scenes, and automations stay as they are. Until you link, Apple Home may show old values, and the controls do nothing.
+
+Your old password stays in Homebridge's `config.json` until you delete it. To remove it, open the same menu, choose **JSON Config**, and delete the `username`, `password`, and `skipPasswordChange` lines.
+
+### How long a link lasts
+
+- A link lasts up to a year. After that, the log asks you to link again.
+- If Homebridge stays off for more than about 30 days, the link expires early, and you need to link again.
+- Coway allows five linked sign-ins per Coway account for this plugin. Linking a sixth Homebridge signs out the oldest one.
+- To unlink, click **Unlink Coway account** in the settings and restart Homebridge. The plugin asks Coway to end the sign-in and deletes its stored tokens.
+
+The plugin stores the link's tokens in Homebridge's storage folder, in `homebridge-airmega-iocare/coway-session.json`. Only the user that Homebridge runs as can read the file.
+
+### Without the Homebridge UI
+
+If no Coway account is linked, the plugin prints a link and a code in the Homebridge log at startup. Open the link on your phone, check that Coway shows the same code, and approve it. If the code expires first, restart Homebridge for a new one.
 
 ## Configuration
 
@@ -145,9 +167,6 @@ The Homebridge UI Settings form drives this for you, but the underlying `config.
     {
       "platform": "AirmegaPlatform",
       "name": "Airmega",
-      "username": "your-iocare-login",
-      "password": "your-iocare-password",
-      "skipPasswordChange": true,
       "pollingInterval": 60,
       "exposeLight": true
     }
@@ -157,23 +176,20 @@ The Homebridge UI Settings form drives this for you, but the underlying `config.
 
 | Key                  | Default | Description |
 |----------------------|---------|-------------|
-| `username`           | —       | IoCare+ login (email or phone number). Required. |
-| `password`           | —       | IoCare+ password. Required. |
-| `skipPasswordChange` | `true`  | Coway asks for a new password every 60 days. With this on, the plugin defers the request and continues working. With it off, login fails until you change the password in the IoCare+ app and update it here. |
 | `pollingInterval`    | `60`    | Seconds between state polls. Minimum 60, because Coway allows at most one read per purifier per minute. |
 | `exposeLight`        | `true`  | Whether to expose the front-panel LED as a HomeKit switch. |
 
 ## Strongly recommended: enable child-bridge mode
 
-Once the plugin is installed, go to **Bridge Settings** on the plugin tile and toggle **Child Bridge** on. This runs the plugin in its own process, so a Coway API outage or a plugin crash can't take down the rest of HomeKit. Without it, an Airmega plugin failure restart-loops the entire Homebridge instance — every accessory tied to it goes "no response" until the loop resolves.
+Once the plugin is installed, open the menu (⋮) on the plugin tile and choose **Set Up Child Bridge**. This runs the plugin in its own process, so a Coway API outage or a plugin crash can't take down the rest of HomeKit. Without it, an Airmega plugin failure restart-loops the entire Homebridge instance — every accessory tied to it goes "no response" until the loop resolves.
 
 ## Known limitations
 
 - **Filter percentages aren't visible in Apple's stock Home app.** HomeKit defines filter-life and filter-change indicators, but the Home app's UI only renders a yellow "needs attention" badge when life drops below the threshold (we set 10%) — it doesn't show numeric percentages anywhere. For visible filter % you can use a third-party HomeKit client like [Eve](https://www.evehome.com/en/eve-app) or Controller for HomeKit, or check the IoCare+ app. Both filters are exposed and both will trigger the "Replace Filter" prompt when due.
 - **Polling, not push.** Coway's API has no push mechanism, so changes you make via the unit itself or the IoCare+ app will take up to one polling cycle to reflect in HomeKit. The default and minimum is 60 seconds, because Coway asks integrations not to read a purifier more than once a minute.
-- **No timer support.** The IoCare+ app's "off timer" feature isn't exposed in v1. HomeKit has no clean primitive for arbitrary-duration timers, and we recommend using HomeKit Automations instead.
+- **No timer support.** The IoCare+ app's "off timer" feature isn't exposed. HomeKit has no clean primitive for arbitrary-duration timers, and we recommend using HomeKit Automations instead.
 - **Display Light requires the unit to be powered on.** Per Coway's behavior, sending a light command while the purifier is off is a no-op. The plugin guards against it.
-- **Korean error strings.** Coway's API uses Korean error messages internally even on US-region accounts. The plugin translates the relevant ones (rate-limit, password expiration); other errors are surfaced verbatim and may look surprising.
+- **Korean error strings.** Coway's API uses Korean error messages internally even on US-region accounts. The plugin logs them as Coway sends them, so some messages may look surprising.
 
 ## Troubleshooting
 
@@ -204,9 +220,11 @@ If that file doesn't exist, the install went to the wrong location. Re-run the i
 
 ### Login failures
 
-The most common cause is a changed password. The plugin logs in with the password saved in its settings, so if you change your password in the IoCare+ app (for example, after Coway's 60-day reminder), update it in the plugin settings too and restart Homebridge.
+If the log says **Coway sign-in has expired**, open the plugin settings, click **Link Coway account** again, and restart Homebridge.
 
-While the 60-day reminder is active, the plugin warns about it on every restart and keeps working, as long as **Skip 60-day password change prompt** is on (the default).
+If the log says **Coway no longer accepts password sign-in**, no account is linked yet. See [Updating from version 1.x](#updating-from-version-1x).
+
+Versions before 2.0 can't sign in anymore. Update the plugin, then link your account.
 
 If the log says Coway **rate-limited** the account, the plugin pauses status updates for an hour on its own. If logins keep failing after that, wait at least 24 hours and try again. If you still can't log in via the official IoCare+ app either, contact Coway support.
 
@@ -218,9 +236,9 @@ Apple Home aggressively caches accessory metadata per pairing. If sub-tiles show
 
 This plugin would not exist without the prior work of:
 
-- [**RobertD502/cowayaio**](https://github.com/RobertD502/cowayaio) — the standalone Python client for the IoCare+ API. Source of truth for endpoints, auth flow, and command codes.
+- [**RobertD502/cowayaio**](https://github.com/RobertD502/cowayaio) — the standalone Python client for the IoCare+ API. The source for the command codes and most of the endpoints.
 - [**RobertD502/home-assistant-iocare**](https://github.com/RobertD502/home-assistant-iocare) — the Home Assistant integration that consumes `cowayaio`. Useful reference for how raw API state maps to user-facing concepts.
-- [**OrigamiDream/homebridge-coway**](https://github.com/OrigamiDream/homebridge-coway) — an earlier TypeScript Homebridge plugin for a different Coway model. The OAuth/keycloak login flow scaffolding was informed by this implementation.
+- [**OrigamiDream/homebridge-coway**](https://github.com/OrigamiDream/homebridge-coway) — an earlier TypeScript Homebridge plugin for a different Coway model. It informed the password login in versions before 2.0.
 
 If this plugin is useful to you, please consider starring those projects too.
 
@@ -235,7 +253,7 @@ Open an issue at [github.com/jakemgold/homebridge-airmega-iocare/issues](https:/
 
 ## Disclaimer
 
-This plugin is not affiliated with, endorsed by, or supported by Coway. "Coway" and "Airmega" are trademarks of their respective owners; they're used here to describe compatibility only. The IoCare+ API is undocumented and may change at any time without notice.
+This plugin is not affiliated with, endorsed by, or supported by Coway. "Coway" and "Airmega" are trademarks of their respective owners; they're used here to describe compatibility only. The IoCare+ API has no public documentation and may change at any time without notice.
 
 ## License
 

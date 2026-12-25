@@ -17,9 +17,3 @@
  * a larger value when they need to show a fuller (still redacted) shape.
  */
 export declare function redactBody(body: unknown, maxLength?: number): string;
-/**
- * Mask the local part of an email-shaped string while preserving the first
- * character and the domain. Used for debug logs that include the IoCare+
- * username so a shared log doesn't fully expose the account email.
- */
-export declare function maskEmail(value: string): string;
