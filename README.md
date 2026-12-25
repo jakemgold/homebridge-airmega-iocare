@@ -101,7 +101,7 @@ IoCare+ is also **region-gated**: as of this writing Coway lists it for the US, 
 
 1. Open the Homebridge UI and go to **Plugins**.
 2. Search for **`homebridge-airmega-iocare`** and click **Install**.
-3. When the install finishes, click **Settings** on the plugin tile, then click **Link Coway account**.
+3. When the install finishes, open the menu (⋮) on the plugin tile, choose **Plugin Config**, then click **Link Coway account**.
 4. Scan the QR code with your phone, or open the link. Check that Coway's page shows the same code, sign in to your Coway account there, and approve.
 5. Click **Save**, then restart Homebridge.
 
@@ -136,13 +136,13 @@ You approve the plugin once on Coway's own sign-in page, and the plugin never se
 Version 2.0 needs one step from you, because Coway no longer accepts password sign-in from integrations. The plugin ignores the username and password saved by earlier versions.
 
 1. Update the plugin and restart Homebridge.
-2. Open the plugin's **Settings** and click **Link Coway account**.
+2. On the plugin tile, open the menu (⋮), choose **Plugin Config**, then click **Link Coway account**.
 3. Approve the code on Coway's page.
 4. Click **Save**, restart Homebridge, and check the log for the line above.
 
 Apple Home keeps the same accessories, so your rooms, scenes, and automations stay as they are. Until you link, Apple Home may show old values, and the controls do nothing.
 
-Your old password stays in Homebridge's `config.json` until you delete it. To remove it, open the plugin's **JSON Config** and delete the `username`, `password`, and `skipPasswordChange` lines.
+Your old password stays in Homebridge's `config.json` until you delete it. To remove it, open the same menu, choose **JSON Config**, and delete the `username`, `password`, and `skipPasswordChange` lines.
 
 ### How long a link lasts
 

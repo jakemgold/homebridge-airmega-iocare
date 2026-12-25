@@ -55,10 +55,10 @@
       show('code-panel', false);
       show('cancel-btn', false);
       if (status.linked) {
-        const when = status.linkedAt
-          ? ` since ${new Date(status.linkedAt).toLocaleDateString(undefined, { dateStyle: 'medium' })}`
-          : '';
-        setStatus(`Your Coway account is linked${when}. The plugin signs in with it.`);
+        const state = status.linkedAt
+          ? `has been linked since ${new Date(status.linkedAt).toLocaleDateString(undefined, { dateStyle: 'medium' })}`
+          : 'is linked';
+        setStatus(`Your Coway account ${state}. The plugin signs in with it.`);
         show('link-btn', false);
         show('unlink-btn', true);
       } else {
