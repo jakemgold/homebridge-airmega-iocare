@@ -41,11 +41,10 @@ exports.DeviceFlow = {
 // there is no client secret, and the ID is meant to ship in the code.
 exports.DEVICE_FLOW_CLIENT_ID = 'ha-plugin-hbai-prd-HQYQ2toI';
 exports.Header = {
-    // Region header sent on JSON-API calls. Fixed to NUS (North
-    // America) for now, matching cowayaio; the client fetches the account's
-    // countryCode at login, so regionalization would derive this from that
-    // instead — one constant to change when that day comes.
-    REGION: 'NUS',
+    // `region` header for account-wide calls and for a place without a region.
+    // Each place on an account names its own (NUS, EUR, or GBR), and calls about
+    // that place or its purifiers send that one.
+    DEFAULT_REGION: 'NUS',
     ACCEPT_LANG: 'en',
     // Used on JSON API calls.
     COWAY_LANGUAGE: 'en-US,en;q=0.9',

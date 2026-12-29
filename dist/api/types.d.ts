@@ -5,6 +5,7 @@ export interface CowayDevice {
     modelCode: string;
     productModel: string;
     placeId: string | number;
+    region: string;
     serial?: string;
 }
 export type AirQualityLevel = 0 | 1 | 3 | 4 | 5;

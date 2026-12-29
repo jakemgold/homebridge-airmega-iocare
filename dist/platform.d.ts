@@ -34,6 +34,11 @@ export declare class AirmegaPlatform implements DynamicPlatformPlugin {
      * writes silently did nothing until Homebridge was manually restarted.
      */
     private runDiscovery;
+    /**
+     * Without a linked account, nothing works. Show the cached purifiers as No
+     * Response in Apple Home instead of old values and dead controls.
+     */
+    private showUnlinked;
     configureAccessory(accessory: PlatformAccessory): void;
     discoverDevices(): Promise<void>;
 }

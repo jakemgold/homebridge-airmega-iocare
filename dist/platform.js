@@ -11,6 +11,7 @@ const cowayClient_1 = require("./api/cowayClient");
 const deviceFlow_1 = require("./api/deviceFlow");
 const sessionStore_1 = require("./api/sessionStore");
 const airPurifier_1 = require("./accessories/airPurifier");
+const noResponse_1 = require("./accessories/noResponse");
 // Discovery retry backoff: start at the polling interval (never retry tighter
 // than it), double up to a 15-minute cap. A RateLimitedError waits the full
 // RATE_LIMIT_BACKOFF_MS instead.
@@ -83,6 +84,7 @@ class AirmegaPlatform {
         this.client = new cowayClient_1.CowayClient({ auth: new deviceFlow_1.DeviceFlowAuth(this.sessionStore, this.log), log: this.log });
         this.api.on('didFinishLaunching', () => {
             if (this.needsLink) {
+                this.showUnlinked();
                 void this.linkFromLog();
             }
             else {
@@ -101,6 +103,8 @@ class AirmegaPlatform {
             const code = await (0, deviceFlow_1.requestDeviceAuthorization)(endpoints, this.sessionStore.deviceId(), this.log);
             this.log.warn(`Link your Coway account: open ${code.verificationUriComplete ?? code.verificationUri} ` +
                 `on your phone, check that Coway shows the code ${code.userCode}, and approve it. ` +
+                `If Coway says the code has expired or the access is invalid, open ${code.verificationUri} ` +
+                `and type the code. ` +
                 `You can also link from this plugin's settings page. The code expires in ` +
                 `${Math.round(code.expiresIn / 60)} minutes.`);
             const deadline = Date.now() + code.expiresIn * 1000;
@@ -162,6 +166,7 @@ class AirmegaPlatform {
             if (err instanceof deviceFlow_1.ReauthorizationRequiredError) {
                 // Retrying can't help until the user links the account again.
                 this.log.error(msg);
+                this.showUnlinked();
                 return;
             }
             const rateLimited = err instanceof auth_1.RateLimitedError;
@@ -172,6 +177,16 @@ class AirmegaPlatform {
             this.log.error(`Device discovery failed (retrying in ${Math.round(delay / 1000)}s):`, msg);
             setTimeout(() => this.runDiscovery(), delay);
         });
+    }
+    /**
+     * Without a linked account, nothing works. Show the cached purifiers as No
+     * Response in Apple Home instead of old values and dead controls.
+     */
+    showUnlinked() {
+        for (const accessory of this.accessories) {
+            if (!this.wired.has(accessory.UUID))
+                (0, noResponse_1.markUnlinked)(this.api, accessory);
+        }
     }
     configureAccessory(accessory) {
         this.log.info(`Loading cached accessory: ${accessory.displayName}`);
@@ -191,6 +206,7 @@ class AirmegaPlatform {
             const existing = this.accessories.find(a => a.UUID === uuid);
             if (existing) {
                 existing.context.device = device;
+                (0, noResponse_1.clearNoResponse)(this.api, existing); // in case it was waiting for a link
                 this.api.updatePlatformAccessories([existing]);
                 new airPurifier_1.AirPurifierAccessory(this, existing, this.pollingInterval);
             }

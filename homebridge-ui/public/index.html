@@ -14,6 +14,11 @@
       </p>
       <img id="qr" alt="QR code for Coway's approval page" style="width: 180px; height: 180px;">
       <p class="h3 my-3" id="user-code"></p>
+      <p>
+        If Coway says the code has expired or the access is invalid, open
+        <a id="plain-link" target="_blank" rel="noopener noreferrer"></a>
+        and type the code above.
+      </p>
       <p class="text-muted" id="code-status"></p>
     </div>
 
@@ -110,6 +115,8 @@
         expiresAt = Date.now() + code.expiresIn * 1000;
         $('link').textContent = code.link;
         $('link').href = code.link;
+        $('plain-link').textContent = code.plainLink;
+        $('plain-link').href = code.plainLink;
         $('qr').src = code.qrImage;
         $('user-code').textContent = code.userCode;
         $('code-status').textContent = 'Waiting for your approval.';

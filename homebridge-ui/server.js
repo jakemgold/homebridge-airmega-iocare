@@ -65,6 +65,8 @@ class AirmegaUiServer extends HomebridgePluginUiServer {
       return {
         userCode: code.userCode,
         link,
+        // For Coway's bug with the filled-in link (issue #25).
+        plainLink: code.verificationUri,
         expiresIn: code.expiresIn,
         interval: code.interval,
         // An <img> data URL rather than inline SVG markup: an image can't run script.

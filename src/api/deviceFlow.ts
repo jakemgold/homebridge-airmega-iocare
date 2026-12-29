@@ -26,7 +26,7 @@ export interface DeviceAuthorization {
   deviceCode: string;
   userCode: string;
   verificationUri: string;
-  verificationUriComplete?: string;
+  verificationUriComplete?: string; // the same page with the code filled in
   expiresIn: number; // seconds
   interval: number; // seconds
 }
@@ -123,7 +123,10 @@ export async function requestDeviceAuthorization(
   if (typeof deviceCode !== 'string' || typeof userCode !== 'string' || typeof verificationUri !== 'string') {
     throw new AuthError(`Coway device authorization returned an incomplete response (body=${redactBody(body)})`);
   }
-  // The user opens these on their phone, so they must point at Coway.
+  // The user opens these on their phone, so they must point at Coway. Callers
+  // offer the complete link first and the plain one as a fallback: approval
+  // through the complete link is reported to fail in a browser that is already
+  // signed in to Coway (issue #25).
   assertCowayHost(verificationUri, COWAY_AUTH_HOST, 'verification page');
   const verificationUriComplete =
     typeof body.verification_uri_complete === 'string' ? body.verification_uri_complete : undefined;

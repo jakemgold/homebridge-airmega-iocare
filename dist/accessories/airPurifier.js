@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.AirPurifierAccessory = void 0;
 const settings_1 = require("../settings");
 const endpoints_1 = require("../api/endpoints");
+const noResponse_1 = require("./noResponse");
 const deviceCodes_1 = require("./deviceCodes");
 const PRESETS = [
     { key: 'sleep', subtype: 'preset-sleep', display: 'Sleep', modeValue: endpoints_1.ModeValue.NIGHT, apiMode: 'night' },
@@ -409,7 +410,7 @@ class AirPurifierAccessory {
                 if (this.online) {
                     this.online = false;
                     this.platform.log.info(`${this.device.name}: Coway reports the purifier offline; Apple Home shows No Response until it reconnects.`);
-                    this.setLiveCharacteristicsError();
+                    (0, noResponse_1.showNoResponse)(this.platform.api, this.accessory);
                     this.fanSpeedDebouncer.cancel();
                     this.cancelPresetExit();
                 }
@@ -418,7 +419,7 @@ class AirPurifierAccessory {
             if (!this.online) {
                 this.online = true;
                 this.platform.log.info(`${this.device.name}: the purifier is back online.`);
-                this.clearLiveCharacteristicsError();
+                (0, noResponse_1.clearNoResponse)(this.platform.api, this.accessory);
             }
             if (snapshot.particulateRefused && (this.pmCaps.pm10 || this.pmCaps.pm25)) {
                 // Without readings, HomeKit would show the characteristics' default
@@ -492,43 +493,6 @@ class AirPurifierAccessory {
             throw new HapStatusError(-70402 /* HAPStatus.SERVICE_COMMUNICATION_FAILURE */);
         }
         return read();
-    }
-    /**
-     * Every value characteristic this accessory reports, skipping the names.
-     * Read from the services as they are, so an optional characteristic this
-     * model doesn't expose (PM10 on the 400S) is never added back.
-     */
-    liveCharacteristics() {
-        const C = this.platform.Characteristic;
-        const nameUuids = new Set([C.Name.UUID, C.ConfiguredName.UUID]);
-        const services = [
-            this.purifier, this.airQuality, this.preFilter, this.max2Filter,
-            ...this.presetServices.values(),
-            ...(this.lightService ? [this.lightService] : []),
-        ];
-        return services.flatMap(svc => svc.characteristics.filter(c => !nameUuids.has(c.UUID)));
-    }
-    /**
-     * Mark every value as failed so Apple Home shows No Response. Reads of
-     * characteristics with an onGet handler fail through ifOnline; the others
-     * keep this error until a real value replaces it.
-     */
-    setLiveCharacteristicsError() {
-        const { HapStatusError, HAPStatus } = this.platform.api.hap;
-        for (const c of this.liveCharacteristics()) {
-            c.updateValue(new HapStatusError(-70402 /* HAPStatus.SERVICE_COMMUNICATION_FAILURE */));
-        }
-    }
-    /**
-     * Clear the offline error, restoring each characteristic's last value.
-     * pushUpdates skips values Coway didn't return (filter life, PM), and those
-     * would otherwise stay failed.
-     */
-    clearLiveCharacteristicsError() {
-        for (const c of this.liveCharacteristics()) {
-            if (c.statusCode !== 0)
-                c.updateValue(c.value);
-        }
     }
     /**
      * Wrap a characteristic set handler so a failed command logs one line and
