@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [2.1.0] — 2026-12-28
 
+**Updating from version 1.x?** You need to link your Coway account once. After you update, open the menu (⋮) on the plugin tile, choose **Plugin Config**, click **Link Coway account**, approve the plugin on Coway's page, click **Save**, and restart Homebridge. See [Updating from version 1.x](https://github.com/jakemgold/homebridge-airmega-iocare#updating-from-version-1x).
+
 ### Added
 - The settings page and the startup log now show a second way to approve the plugin. If Coway says "The code has expired or the access is invalid", open the plain link and type the code. This error is reported to happen when the browser is already signed in to Coway. If your account is already linked, you don't need to do anything.
 
