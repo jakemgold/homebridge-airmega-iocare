@@ -4,6 +4,15 @@ All notable changes to `homebridge-airmega-iocare` are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] — 2026-12-28
+
+### Added
+- The settings page and the startup log now show a second way to approve the plugin. If Coway says "The code has expired or the access is invalid", open the plain link and type the code. This error is reported to happen when the browser is already signed in to Coway. If your account is already linked, you don't need to do anything.
+
+### Fixed
+- Apple Home shows No Response until you link your Coway account. After updating from version 1.x, it used to show old values, and the controls did nothing.
+- Accounts outside North America now use their own Coway region. The plugin always sent North America's region code before. This is not yet tested on an account in another region, so please [open an issue](https://github.com/jakemgold/homebridge-airmega-iocare/issues) and tell us how it works for you.
+
 ## [2.0.0] — 2026-12-24
 
 **This update needs one step from you.** Coway no longer accepts password sign-in from integrations, so earlier versions can't sign in anymore. After you update, open the menu (⋮) on the plugin tile, choose **Plugin Config**, click **Link Coway account**, approve the plugin on Coway's page, click **Save**, and restart Homebridge. Your accessories, rooms, scenes, and automations stay as they are. See [Updating from version 1.x](https://github.com/jakemgold/homebridge-airmega-iocare#updating-from-version-1x).

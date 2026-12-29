@@ -23,6 +23,14 @@ interface CowayPlaceRow {
   placeId: number | string;
   placeName?: string;
   deviceCnt: number;
+  region?: string;       // e.g. 'NUS', 'EUR', 'GBR'
+}
+
+interface JsonRequestOptions {
+  params?: Record<string, unknown>;
+  context?: string;   // log label; defaults to the URL
+  attempts?: number;
+  region?: string;    // defaults to Header.DEFAULT_REGION
 }
 
 // The /places/{id}/devices response items, with the fields we care about.
@@ -121,10 +129,11 @@ export class CowayClient {
       // (issue #6). deviceCnt is advisory only now: we always fetch the place's
       // device list and let the actual rows decide. This is discovery-only, so
       // the extra fetch per empty place costs one request at startup.
-      const rows = await this.fetchPlaceDevices(place.placeId);
+      const region = regionOf(place);
+      const rows = await this.fetchPlaceDevices(place.placeId, region);
       this.opts.log.debug(
         `Coway: place ${place.placeId} (${place.placeName ?? 'unnamed'}) ` +
-        `reports deviceCnt=${place.deviceCnt ?? 'n/a'}, device list returned ${rows.length} row(s).`,
+        `region=${region}, reports deviceCnt=${place.deviceCnt ?? 'n/a'}, device list returned ${rows.length} row(s).`,
       );
       for (const row of rows) {
         if (row.categoryName !== CATEGORY_NAME) {
@@ -134,7 +143,7 @@ export class CowayClient {
           );
           continue;
         }
-        result.push(this.mapDevice(row));
+        result.push(this.mapDevice(row, region));
       }
     }
     this.opts.log.info(`Coway: discovered ${result.length} purifier(s).`);
@@ -206,7 +215,7 @@ export class CowayClient {
     // that users paste into GitHub issues. redact.ts strips serials from
     // logged bodies; the label keeps them out of logged URLs too.
     const body = await this.watchRateLimit(
-      () => this.authedJsonPost(url, payload, `control-status for ${device.name}`),
+      () => this.authedJsonPost(url, payload, { context: `control-status for ${device.name}`, region: device.region }),
     );
     // control-status uses a `header.error_code` envelope for app-level failures
     // (e.g. device offline). HTTP-level failures are already mapped to thrown
@@ -274,7 +283,7 @@ export class CowayClient {
     await this.ensureFreshToken();
     const doFetch = (): Promise<AxiosResponse> => withRetry(
       () => axios.get(`${Endpoint.BASE_URI}${Endpoint.DEVICES}/${device.deviceId}/connection`, {
-        headers: this.authHeaders(),
+        headers: this.authHeaders(device.region),
         ...baseRequestConfig(),
       }),
       this.opts.log,
@@ -313,7 +322,8 @@ export class CowayClient {
   private async fetchStatus(device: CowayDevice): Promise<AnyObj> {
     const context = `status for ${device.name}`;
     const body = await this.authedJsonGet(
-      `${Endpoint.BASE_URI}${Endpoint.DEVICES}/${device.deviceId}/status`, undefined, context, POLL_READ_ATTEMPTS,
+      `${Endpoint.BASE_URI}${Endpoint.DEVICES}/${device.deviceId}/status`,
+      { context, attempts: POLL_READ_ATTEMPTS, region: device.region },
     );
     const attributes = body?.data?.statusInfo?.attributes;
     // A missing or empty block would otherwise fall through to an
@@ -343,7 +353,7 @@ export class CowayClient {
       try {
         return await withRetry(
           () => axios.get(`${Endpoint.BASE_URI}${Endpoint.DEVICES}/${device.deviceId}/sensor`, {
-            headers: this.authHeaders(),
+            headers: this.authHeaders(device.region),
             ...baseRequestConfig(),
           }),
           this.opts.log,
@@ -421,7 +431,7 @@ export class CowayClient {
     const doFetch = (): Promise<AxiosResponse> => withRetry(
       () => axios.get(url, {
         headers: {
-          'region': Header.REGION,
+          'region': device.region,
           'accept': 'application/json, text/plain, */*',
           'authorization': `Bearer ${this.tokens!.accessToken}`,
           'accept-language': Header.COWAY_LANGUAGE,
@@ -473,7 +483,7 @@ export class CowayClient {
     return Array.isArray(list) ? (list as SuppliesEntry[]) : [];
   }
 
-  private mapDevice(row: CowayDeviceRow): CowayDevice {
+  private mapDevice(row: CowayDeviceRow, region: string): CowayDevice {
     return {
       deviceId: row.deviceSerial,
       name: row.dvcNick,
@@ -484,6 +494,7 @@ export class CowayClient {
       modelCode: row.modelCode,
       productModel: row.productModel,
       placeId: row.placeId,
+      region,
       serial: row.deviceSerial,
     };
   }
@@ -501,11 +512,13 @@ export class CowayClient {
   private async fetchPlaces(): Promise<CowayPlaceRow[]> {
     const url = `${Endpoint.BASE_URI}${Endpoint.PLACES}`;
     const body = await this.authedJsonGet(url, {
-      countryCode: this.countryCode,
-      langCd: Header.ACCEPT_LANG,
-      pageIndex: '1',
-      pageSize: '20',
-      timezoneId: Parameter.TIMEZONE,
+      params: {
+        countryCode: this.countryCode,
+        langCd: Header.ACCEPT_LANG,
+        pageIndex: '1',
+        pageSize: '20',
+        timezoneId: Parameter.TIMEZONE,
+      },
     });
     const places = body?.data?.content;
     if (!Array.isArray(places)) {
@@ -514,11 +527,11 @@ export class CowayClient {
     return places as CowayPlaceRow[];
   }
 
-  private async fetchPlaceDevices(placeId: number | string): Promise<CowayDeviceRow[]> {
+  private async fetchPlaceDevices(placeId: number | string, region: string): Promise<CowayDeviceRow[]> {
     const url = `${Endpoint.BASE_URI}${Endpoint.PLACES}/${placeId}/devices`;
     const body = await this.authedJsonGet(url, {
-      pageIndex: '0',
-      pageSize: '100',
+      params: { pageIndex: '0', pageSize: '100' },
+      region,
     });
     const devices = body?.data?.content;
     // Throw on a malformed shape rather than coercing to an empty list, the
@@ -561,13 +574,13 @@ export class CowayClient {
   private async authedJsonRequest(
     method: 'get' | 'post',
     url: string,
-    opts: { params?: Record<string, unknown>; payload?: unknown; context?: string; attempts?: number } = {},
+    opts: JsonRequestOptions & { payload?: unknown } = {},
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   ): Promise<any> {
     const context = opts.context ?? url;
     await this.ensureFreshToken();
     const buildCfg = (): AxiosRequestConfig => ({
-      headers: this.authHeaders(),
+      headers: this.authHeaders(opts.region),
       params: opts.params,
       ...baseRequestConfig(),
     });
@@ -598,15 +611,10 @@ export class CowayClient {
    * so unlike POST, a missing or non-object body is an error here.
    */
   // `any` for the same reason as authedJsonRequest.
-  private async authedJsonGet(
-    url: string,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    params?: Record<string, any>,
-    context = url,
-    attempts?: number,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  ): Promise<any> {
-    const body = await this.authedJsonRequest('get', url, { params, context, attempts });
+  private async authedJsonGet(url: string, opts: JsonRequestOptions = {}): Promise<any> {
+    const context = opts.context ?? url;
+    const body = await this.authedJsonRequest('get', url, opts);
     if (body === undefined) {
       throw new Error(`Coway returned non-JSON for ${context}`);
     }
@@ -620,8 +628,8 @@ export class CowayClient {
    */
   // `any` for the same reason as authedJsonRequest.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private async authedJsonPost(url: string, payload: unknown, context = url): Promise<any> {
-    return this.authedJsonRequest('post', url, { payload, context });
+  private async authedJsonPost(url: string, payload: unknown, opts: JsonRequestOptions = {}): Promise<any> {
+    return this.authedJsonRequest('post', url, { ...opts, payload });
   }
 
   /**
@@ -663,12 +671,12 @@ export class CowayClient {
     throw new Error(`Coway error on ${context}: ${message}`);
   }
 
-  private authHeaders(): Record<string, string> {
+  private authHeaders(region: string = Header.DEFAULT_REGION): Record<string, string> {
     if (!this.tokens?.accessToken) {
       throw new Error('CowayClient: missing access token');
     }
     return {
-      'region': Header.REGION,
+      'region': region,
       'content-type': Header.CONTENT_JSON,
       'accept': '*/*',
       'authorization': `Bearer ${this.tokens.accessToken}`,
@@ -733,6 +741,10 @@ export class CowayClient {
 // to change without notice. Every read goes through optional chaining.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyObj = Record<string, any>;
+
+function regionOf(place: CowayPlaceRow): string {
+  return typeof place.region === 'string' && /^[A-Za-z]+$/.test(place.region) ? place.region : Header.DEFAULT_REGION;
+}
 
 interface SuppliesEntry {
   supplyNm?: string;

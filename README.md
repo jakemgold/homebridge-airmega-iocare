@@ -140,7 +140,7 @@ Version 2.0 needs one step from you, because Coway no longer accepts password si
 3. Approve the code on Coway's page.
 4. Click **Save**, restart Homebridge, and check the log for the line above.
 
-Apple Home keeps the same accessories, so your rooms, scenes, and automations stay as they are. Until you link, Apple Home may show old values, and the controls do nothing.
+Apple Home keeps the same accessories, so your rooms, scenes, and automations stay as they are. Until you link, Apple Home shows No Response for your purifiers.
 
 Your old password stays in Homebridge's `config.json` until you delete it. To remove it, open the same menu, choose **JSON Config**, and delete the `username`, `password`, and `skipPasswordChange` lines.
 
@@ -221,6 +221,8 @@ If that file doesn't exist, the install went to the wrong location. Re-run the i
 ### Login failures
 
 If the log says **Coway sign-in has expired**, open the plugin settings, click **Link Coway account** again, and restart Homebridge.
+
+If Coway's page says **The code has expired or the access is invalid**, your browser may already be signed in to Coway. Open <https://id.coway.com/r2/authorization/activate>, type the code from the settings page or the log, and approve it. A code lasts about 10 minutes.
 
 If the log says **Coway no longer accepts password sign-in**, no account is linked yet. See [Updating from version 1.x](#updating-from-version-1x).
 

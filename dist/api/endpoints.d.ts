@@ -17,7 +17,7 @@ export declare const DeviceFlow: {
 };
 export declare const DEVICE_FLOW_CLIENT_ID = "ha-plugin-hbai-prd-HQYQ2toI";
 export declare const Header: {
-    readonly REGION: "NUS";
+    readonly DEFAULT_REGION: "NUS";
     readonly ACCEPT_LANG: "en";
     readonly COWAY_LANGUAGE: "en-US,en;q=0.9";
     readonly CONTENT_JSON: "application/json";

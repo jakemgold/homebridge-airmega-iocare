@@ -90,7 +90,10 @@ async function requestDeviceAuthorization(endpoints, deviceId, log) {
     if (typeof deviceCode !== 'string' || typeof userCode !== 'string' || typeof verificationUri !== 'string') {
         throw new auth_1.AuthError(`Coway device authorization returned an incomplete response (body=${(0, redact_1.redactBody)(body)})`);
     }
-    // The user opens these on their phone, so they must point at Coway.
+    // The user opens these on their phone, so they must point at Coway. Callers
+    // offer the complete link first and the plain one as a fallback: approval
+    // through the complete link is reported to fail in a browser that is already
+    // signed in to Coway (issue #25).
     (0, auth_1.assertCowayHost)(verificationUri, auth_1.COWAY_AUTH_HOST, 'verification page');
     const verificationUriComplete = typeof body.verification_uri_complete === 'string' ? body.verification_uri_complete : undefined;
     if (verificationUriComplete)

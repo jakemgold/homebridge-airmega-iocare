@@ -14,6 +14,7 @@ import {
 } from './api/deviceFlow';
 import { SessionStore } from './api/sessionStore';
 import { AirPurifierAccessory } from './accessories/airPurifier';
+import { clearNoResponse, markUnlinked } from './accessories/noResponse';
 
 // Discovery retry backoff: start at the polling interval (never retry tighter
 // than it), double up to a 15-minute cap. A RateLimitedError waits the full
@@ -104,6 +105,7 @@ export class AirmegaPlatform implements DynamicPlatformPlugin {
 
     this.api.on('didFinishLaunching', () => {
       if (this.needsLink) {
+        this.showUnlinked();
         void this.linkFromLog();
       } else {
         this.runDiscovery();
@@ -123,6 +125,8 @@ export class AirmegaPlatform implements DynamicPlatformPlugin {
       this.log.warn(
         `Link your Coway account: open ${code.verificationUriComplete ?? code.verificationUri} ` +
         `on your phone, check that Coway shows the code ${code.userCode}, and approve it. ` +
+        `If Coway says the code has expired or the access is invalid, open ${code.verificationUri} ` +
+        `and type the code. ` +
         `You can also link from this plugin's settings page. The code expires in ` +
         `${Math.round(code.expiresIn / 60)} minutes.`,
       );
@@ -183,6 +187,7 @@ export class AirmegaPlatform implements DynamicPlatformPlugin {
       if (err instanceof ReauthorizationRequiredError) {
         // Retrying can't help until the user links the account again.
         this.log.error(msg);
+        this.showUnlinked();
         return;
       }
       const rateLimited = err instanceof RateLimitedError;
@@ -193,6 +198,16 @@ export class AirmegaPlatform implements DynamicPlatformPlugin {
       this.log.error(`Device discovery failed (retrying in ${Math.round(delay / 1000)}s):`, msg);
       setTimeout(() => this.runDiscovery(), delay);
     });
+  }
+
+  /**
+   * Without a linked account, nothing works. Show the cached purifiers as No
+   * Response in Apple Home instead of old values and dead controls.
+   */
+  private showUnlinked(): void {
+    for (const accessory of this.accessories) {
+      if (!this.wired.has(accessory.UUID)) markUnlinked(this.api, accessory);
+    }
   }
 
   configureAccessory(accessory: PlatformAccessory): void {
@@ -215,6 +230,7 @@ export class AirmegaPlatform implements DynamicPlatformPlugin {
 
       if (existing) {
         existing.context.device = device;
+        clearNoResponse(this.api, existing); // in case it was waiting for a link
         this.api.updatePlatformAccessories([existing]);
         new AirPurifierAccessory(this, existing, this.pollingInterval);
       } else {

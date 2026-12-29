@@ -5,6 +5,7 @@ export interface CowayDevice {
   modelCode: string;      // e.g. '02EUZ' — internal Coway code; dispatches command shapes
   productModel: string;   // e.g. 'AP-2015E' — the printed model on the unit
   placeId: string | number;
+  region: string;         // the place's Coway region, e.g. 'NUS'; sent on every call for this purifier
   serial?: string;
 }
 
